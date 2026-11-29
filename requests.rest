@@ -2,9 +2,71 @@
 ### Get hello world from root
 GET http://localhost:3000
 
-### Create a movie (run this first - later requests use its _id)
+### ---------- Auth ----------
+
+### Register a user
+POST http://localhost:3000/auth/register
+Content-Type: application/json
+
+{
+  "email": "alice@example.com",
+  "password": "secret123"
+}
+
+### Login (run this before the movie write requests - they use its accessToken)
+# @name login
+POST http://localhost:3000/auth/login
+Content-Type: application/json
+
+{
+  "email": "alice@example.com",
+  "password": "secret123"
+}
+
+### Get the current user
+GET http://localhost:3000/auth/me
+Authorization: Bearer {{login.response.body.accessToken}}
+
+### Refresh tokens (rotates: the login refresh token is consumed)
+# @name refresh
+POST http://localhost:3000/auth/refresh
+Content-Type: application/json
+
+{
+  "refreshToken": "{{login.response.body.refreshToken}}"
+}
+
+### Reuse the old refresh token (expect 401 - also revokes all sessions)
+POST http://localhost:3000/auth/refresh
+Content-Type: application/json
+
+{
+  "refreshToken": "{{login.response.body.refreshToken}}"
+}
+
+### Logout (revokes the given refresh token)
+POST http://localhost:3000/auth/logout
+Content-Type: application/json
+
+{
+  "refreshToken": "{{refresh.response.body.refreshToken}}"
+}
+
+### Login with a wrong password (expect 401)
+POST http://localhost:3000/auth/login
+Content-Type: application/json
+
+{
+  "email": "alice@example.com",
+  "password": "wrong-password"
+}
+
+### ---------- Movies ----------
+
+### Create a movie (run Login first, then this - later requests use its _id)
 # @name createMovie
 POST http://localhost:3000/movies
+Authorization: Bearer {{login.response.body.accessToken}}
 Content-Type: application/json
 
 {
@@ -26,6 +88,7 @@ GET http://localhost:3000/movies/{{createMovie.response.body._id}}
 
 ### Update a movie
 PUT http://localhost:3000/movies/{{createMovie.response.body._id}}
+Authorization: Bearer {{login.response.body.accessToken}}
 Content-Type: application/json
 
 {
@@ -38,6 +101,7 @@ Content-Type: application/json
 
 ### Delete a movie
 DELETE http://localhost:3000/movies/{{createMovie.response.body._id}}
+Authorization: Bearer {{login.response.body.accessToken}}
 
 ### Get deleted movie (expect 404)
 GET http://localhost:3000/movies/{{createMovie.response.body._id}}
@@ -47,8 +111,17 @@ GET http://localhost:3000/movies/not-a-valid-id
 
 ### Create movie without title (expect 400)
 POST http://localhost:3000/movies
+Authorization: Bearer {{login.response.body.accessToken}}
 Content-Type: application/json
 
 {
   "year": 2020
+}
+
+### Create movie without a token (expect 401)
+POST http://localhost:3000/movies
+Content-Type: application/json
+
+{
+  "title": "No Auth"
 }

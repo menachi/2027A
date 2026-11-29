@@ -1,5 +1,5 @@
-const mongoose = require("mongoose");
-const app = require("./app");
+import mongoose from "mongoose";
+import app from "./app";
 
 const port = process.env.PORT || 3000;
 const MONGO_URI = process.env.MONGO_URI || "mongodb://localhost:27017/movie-reviews";
@@ -12,7 +12,7 @@ mongoose
       console.log(`Server listening on http://localhost:${port}`);
     });
   })
-  .catch((err) => {
+  .catch((err: unknown) => {
     console.error("Failed to connect to MongoDB:", err);
     process.exit(1);
   });

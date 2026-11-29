@@ -1,33 +1,50 @@
-jest.mock("../../models/movie.model", () => ({
-  find: jest.fn(),
-  findById: jest.fn(),
-  create: jest.fn(),
-  findByIdAndUpdate: jest.fn(),
-  findByIdAndDelete: jest.fn(),
+import type { Request, Response } from "express";
+
+// The model is an ES default export, so the mock has to provide `default`.
+jest.mock("../../src/models/movie.model", () => ({
+  __esModule: true,
+  default: {
+    find: jest.fn(),
+    findById: jest.fn(),
+    create: jest.fn(),
+    findByIdAndUpdate: jest.fn(),
+    findByIdAndDelete: jest.fn(),
+  },
 }));
 
-const Movie = require("../../models/movie.model");
-const {
+import MovieModel from "../../src/models/movie.model";
+import {
   getAllMovies,
   getMovieById,
   createMovie,
   updateMovie,
   deleteMovie,
-} = require("../../controllers/movies.controller");
+} from "../../src/controllers/movies.controller";
+
+// Typed view of the mocked model, so tests can call mockResolvedValue etc.
+const Movie = MovieModel as unknown as Record<
+  "find" | "findById" | "create" | "findByIdAndUpdate" | "findByIdAndDelete",
+  jest.Mock
+>;
 
 const VALID_ID = "64b7f0c2a1b2c3d4e5f60718";
 const INVALID_ID = "not-an-id";
 
 const mockRes = () => {
-  const res = {};
+  const res = {} as Response;
   res.status = jest.fn().mockReturnValue(res);
   res.json = jest.fn().mockReturnValue(res);
   res.send = jest.fn().mockReturnValue(res);
   return res;
 };
 
-const mockReq = ({ params = {}, query = {}, body = {} } = {}) => ({ params, query, body });
-
+// `any` keeps the mock assignable to the different Request<Params> types the handlers take.
+const mockReq = ({
+  params = {},
+  query = {},
+  body = {},
+}: { params?: object; query?: object; body?: object } = {}) =>
+  ({ params, query, body }) as unknown as Request<any>;
 beforeEach(() => {
   jest.clearAllMocks();
 });

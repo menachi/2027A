@@ -1,16 +1,20 @@
-const mongoose = require("mongoose");
-const Movie = require("../models/movie.model");
+import type { Request, Response } from "express";
+import mongoose from "mongoose";
+import Movie, { type IMovie } from "../models/movie.model";
 
-const notFound = (res) => res.status(404).json({ error: "Movie not found" });
+type IdParams = { id: string };
 
-const pickMovieFields = (body = {}) => {
+const notFound = (res: Response) => res.status(404).json({ error: "Movie not found" });
+
+// Only these fields can be set from a request body (no _id, timestamps, etc.).
+const pickMovieFields = (body: Partial<IMovie> = {}): Partial<IMovie> => {
   const { title, year, director, genre, description } = body;
   return { title, year, director, genre, description };
 };
 
-const getAllMovies = async (req, res) => {
+export const getAllMovies = async (req: Request, res: Response) => {
   const { year } = req.query;
-  const filter = {};
+  const filter: Partial<Pick<IMovie, "year">> = {};
   if (year !== undefined) {
     const yearNum = Number(year);
     if (Number.isNaN(yearNum)) {
@@ -22,7 +26,7 @@ const getAllMovies = async (req, res) => {
   res.json(movies);
 };
 
-const getMovieById = async (req, res) => {
+export const getMovieById = async (req: Request<IdParams>, res: Response) => {
   const { id } = req.params;
   if (!mongoose.isValidObjectId(id)) return notFound(res);
   const movie = await Movie.findById(id);
@@ -30,21 +34,24 @@ const getMovieById = async (req, res) => {
   res.json(movie);
 };
 
-const createMovie = async (req, res) => {
+export const createMovie = async (req: Request, res: Response) => {
   const movie = await Movie.create(pickMovieFields(req.body));
   res.status(201).json(movie);
 };
 
-const updateMovie = async (req, res) => {
+export const updateMovie = async (req: Request<IdParams>, res: Response) => {
   const { id } = req.params;
   if (!mongoose.isValidObjectId(id)) return notFound(res);
   // Full replacement of the movie fields: set what was sent, unset what was omitted
   // (an update instead of a replace keeps createdAt intact).
-  const $set = {};
-  const $unset = {};
-  for (const [key, value] of Object.entries(pickMovieFields(req.body))) {
+  const $set: Partial<IMovie> = {};
+  const $unset: Partial<Record<keyof IMovie, "">> = {};
+  for (const [key, value] of Object.entries(pickMovieFields(req.body)) as [
+    keyof IMovie,
+    IMovie[keyof IMovie],
+  ][]) {
     if (value === undefined) $unset[key] = "";
-    else $set[key] = value;
+    else ($set as Record<keyof IMovie, unknown>)[key] = value;
   }
   const movie = await Movie.findByIdAndUpdate(
     id,
@@ -55,18 +62,10 @@ const updateMovie = async (req, res) => {
   res.json(movie);
 };
 
-const deleteMovie = async (req, res) => {
+export const deleteMovie = async (req: Request<IdParams>, res: Response) => {
   const { id } = req.params;
   if (!mongoose.isValidObjectId(id)) return notFound(res);
   const movie = await Movie.findByIdAndDelete(id);
   if (!movie) return notFound(res);
   res.status(204).send();
-};
-
-module.exports = {
-  getAllMovies,
-  getMovieById,
-  createMovie,
-  updateMovie,
-  deleteMovie,
 };

@@ -1,18 +1,20 @@
-const request = require("supertest");
-const mongoose = require("mongoose");
-const app = require("../../app");
-const Movie = require("../../models/movie.model");
-
-const MONGO_URI_TEST =
-  process.env.MONGO_URI_TEST || "mongodb://localhost:27017/movie-reviews-test";
+import request from "supertest";
+import type { Types } from "mongoose";
+import app from "../../src/app";
+import Movie, { type IMovie } from "../../src/models/movie.model";
+import User from "../../src/models/user.model";
+import { connectTestDb, disconnectTestDb } from "./db";
 
 const NONEXISTENT_ID = "64b7f0c2a1b2c3d4e5f60718";
 
+let auth: [string, string]; // ["Authorization", "Bearer <token>"]
 beforeAll(async () => {
-  // The MongoDB driver (v7.8+) loads `os` via dynamic import(), which Jest's VM sandbox
-  // doesn't support; the error is swallowed and the handshake fails with
-  // "Missing required sub-document 'driver'". Passing `os` explicitly avoids that path.
-  await mongoose.connect(MONGO_URI_TEST, { runtimeAdapters: { os: require("os") } });
+  await connectTestDb();
+  await User.deleteMany({});
+  const res = await request(app)
+    .post("/auth/register")
+    .send({ email: "movies-e2e@example.com", password: "secret123" });
+  auth = ["Authorization", `Bearer ${res.body.accessToken}`];
 });
 
 beforeEach(async () => {
@@ -20,8 +22,7 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
-  await mongoose.connection.dropDatabase();
-  await mongoose.disconnect();
+  await disconnectTestDb();
 });
 
 describe("GET /", () => {
@@ -35,7 +36,7 @@ describe("GET /", () => {
 describe("Movies CRUD flow", () => {
   it("creates, reads, updates and deletes a movie", async () => {
     // Create
-    const createRes = await request(app).post("/movies").send({
+    const createRes = await request(app).post("/movies").set(...auth).send({
       title: "  Inception  ",
       year: 2010,
       director: "Christopher Nolan",
@@ -61,6 +62,7 @@ describe("Movies CRUD flow", () => {
     // Update (full replacement: omitted fields are removed)
     const putRes = await request(app)
       .put(`/movies/${id}`)
+      .set(...auth)
       .send({ title: "Inception (Director's Cut)", year: 2011 });
     expect(putRes.status).toBe(200);
     expect(putRes.body.title).toBe("Inception (Director's Cut)");
@@ -70,7 +72,7 @@ describe("Movies CRUD flow", () => {
     expect(putRes.body.createdAt).toBe(createRes.body.createdAt);
 
     // Delete
-    const delRes = await request(app).delete(`/movies/${id}`);
+    const delRes = await request(app).delete(`/movies/${id}`).set(...auth);
     expect(delRes.status).toBe(204);
 
     const afterDel = await request(app).get(`/movies/${id}`);
@@ -80,14 +82,14 @@ describe("Movies CRUD flow", () => {
 
 describe("Validation", () => {
   it("POST without title returns 400", async () => {
-    const res = await request(app).post("/movies").send({ year: 2000 });
+    const res = await request(app).post("/movies").set(...auth).send({ year: 2000 });
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/title/);
   });
 
   it("PUT without title returns 400", async () => {
     const movie = await Movie.create({ title: "Heat" });
-    const res = await request(app).put(`/movies/${movie._id}`).send({ year: 1995 });
+    const res = await request(app).put(`/movies/${movie._id}`).set(...auth).send({ year: 1995 });
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/title/);
   });
@@ -106,7 +108,7 @@ describe("Filtering by year", () => {
     const res = await request(app).get("/movies?year=2010");
     expect(res.status).toBe(200);
     expect(res.body).toHaveLength(2);
-    expect(res.body.every((m) => m.year === 2010)).toBe(true);
+    expect(res.body.every((m: IMovie) => m.year === 2010)).toBe(true);
   });
 
   it("returns 400 for a non-numeric year", async () => {
@@ -120,16 +122,54 @@ describe("Ids", () => {
     ["get", "/movies/not-an-id"],
     ["put", "/movies/not-an-id"],
     ["delete", "/movies/not-an-id"],
-  ])("%s with an invalid ObjectId returns 404", async (method, url) => {
-    const res = await request(app)[method](url).send({ title: "X" });
+  ] as const)("%s with an invalid ObjectId returns 404", async (method, url) => {
+    const res = await request(app)[method](url).set(...auth).send({ title: "X" });
     expect(res.status).toBe(404);
   });
 
-  it.each([["get"], ["put"], ["delete"]])(
+  it.each([["get"], ["put"], ["delete"]] as const)(
     "%s with a valid but nonexistent id returns 404",
     async (method) => {
-      const res = await request(app)[method](`/movies/${NONEXISTENT_ID}`).send({ title: "X" });
+      const res = await request(app)[method](`/movies/${NONEXISTENT_ID}`).set(...auth).send({ title: "X" });
       expect(res.status).toBe(404);
     }
   );
+});
+
+describe("Authorization on movie routes", () => {
+  let movieId: Types.ObjectId;
+  beforeEach(async () => {
+    movieId = (await Movie.create({ title: "Heat" }))._id;
+  });
+
+  it("POST without a token returns 401", async () => {
+    const res = await request(app).post("/movies").send({ title: "X" });
+    expect(res.status).toBe(401);
+    expect(await Movie.countDocuments()).toBe(1);
+  });
+
+  it("PUT without a token returns 401", async () => {
+    const res = await request(app).put(`/movies/${movieId}`).send({ title: "X" });
+    expect(res.status).toBe(401);
+    expect((await Movie.findById(movieId))!.title).toBe("Heat");
+  });
+
+  it("DELETE without a token returns 401", async () => {
+    const res = await request(app).delete(`/movies/${movieId}`);
+    expect(res.status).toBe(401);
+    expect(await Movie.findById(movieId)).not.toBeNull();
+  });
+
+  it("POST with an invalid token returns 401", async () => {
+    const res = await request(app)
+      .post("/movies")
+      .set("Authorization", "Bearer not.a.jwt")
+      .send({ title: "X" });
+    expect(res.status).toBe(401);
+  });
+
+  it("GET routes stay public", async () => {
+    expect((await request(app).get("/movies")).status).toBe(200);
+    expect((await request(app).get(`/movies/${movieId}`)).status).toBe(200);
+  });
 });

@@ -1,0 +1,133 @@
+import express from "express";
+import {
+  getAllMovies,
+  getMovieById,
+  createMovie,
+  updateMovie,
+  deleteMovie,
+} from "../controllers/movies.controller";
+import { requireAuth } from "../middleware/auth.middleware";
+
+const router = express.Router();
+
+/**
+ * @openapi
+ * tags:
+ *   - name: Movies
+ *     description: Movie catalog. Reads are public; writes require a Bearer token.
+ */
+
+// Reads are public; writes require a valid access token.
+
+/**
+ * @openapi
+ * /movies:
+ *   get:
+ *     tags: [Movies]
+ *     summary: List movies
+ *     parameters:
+ *       - in: query
+ *         name: year
+ *         schema: { type: number }
+ *         description: Only return movies from this year
+ *     responses:
+ *       200:
+ *         description: Array of movies
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: array
+ *               items: { $ref: '#/components/schemas/Movie' }
+ *       400:
+ *         description: year is not a number
+ *         content:
+ *           application/json:
+ *             schema: { $ref: '#/components/schemas/Error' }
+ */
+router.get("/", getAllMovies);
+
+/**
+ * @openapi
+ * /movies/{id}:
+ *   get:
+ *     tags: [Movies]
+ *     summary: Get a movie by id
+ *     parameters:
+ *       - $ref: '#/components/parameters/MovieId'
+ *     responses:
+ *       200:
+ *         description: The movie
+ *         content:
+ *           application/json:
+ *             schema: { $ref: '#/components/schemas/Movie' }
+ *       404: { $ref: '#/components/responses/NotFound' }
+ */
+router.get("/:id", getMovieById);
+
+/**
+ * @openapi
+ * /movies:
+ *   post:
+ *     tags: [Movies]
+ *     summary: Create a movie
+ *     security: [{ bearerAuth: [] }]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema: { $ref: '#/components/schemas/MovieInput' }
+ *     responses:
+ *       201:
+ *         description: Created movie
+ *         content:
+ *           application/json:
+ *             schema: { $ref: '#/components/schemas/Movie' }
+ *       400: { $ref: '#/components/responses/ValidationError' }
+ *       401: { $ref: '#/components/responses/Unauthorized' }
+ */
+router.post("/", requireAuth, createMovie);
+
+/**
+ * @openapi
+ * /movies/{id}:
+ *   put:
+ *     tags: [Movies]
+ *     summary: Replace a movie
+ *     description: Full replacement. Fields omitted from the body are removed from the movie.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - $ref: '#/components/parameters/MovieId'
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema: { $ref: '#/components/schemas/MovieInput' }
+ *     responses:
+ *       200:
+ *         description: Updated movie
+ *         content:
+ *           application/json:
+ *             schema: { $ref: '#/components/schemas/Movie' }
+ *       400: { $ref: '#/components/responses/ValidationError' }
+ *       401: { $ref: '#/components/responses/Unauthorized' }
+ *       404: { $ref: '#/components/responses/NotFound' }
+ */
+router.put("/:id", requireAuth, updateMovie);
+
+/**
+ * @openapi
+ * /movies/{id}:
+ *   delete:
+ *     tags: [Movies]
+ *     summary: Delete a movie
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - $ref: '#/components/parameters/MovieId'
+ *     responses:
+ *       204: { description: Deleted }
+ *       401: { $ref: '#/components/responses/Unauthorized' }
+ *       404: { $ref: '#/components/responses/NotFound' }
+ */
+router.delete("/:id", requireAuth, deleteMovie);
+
+export default router;
