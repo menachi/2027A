@@ -30,7 +30,32 @@ const options: swaggerJsdoc.Options = {
             year: { type: "number", example: 2010 },
             director: { type: "string", example: "Christopher Nolan" },
             genre: { type: "string", example: "Sci-Fi" },
-            description: { type: "string", example: "A thief who steals secrets through dreams." },
+            description: {
+              type: "string",
+              maxLength: 1000,
+              description: "Short logline",
+              example: "A thief who steals secrets through dreams.",
+            },
+            plot: {
+              type: "string",
+              maxLength: 10000,
+              description: "Detailed plot summary (contains spoilers)",
+              example: "Dom Cobb and his partner Arthur specialize in extraction...",
+            },
+            cast: {
+              type: "array",
+              maxItems: 200,
+              description: "Credited cast in billing order",
+              items: { $ref: "#/components/schemas/CastMember" },
+            },
+          },
+        },
+        CastMember: {
+          type: "object",
+          required: ["actor"],
+          properties: {
+            actor: { type: "string", maxLength: 200, example: "Leonardo DiCaprio" },
+            role: { type: "string", maxLength: 200, example: "Dom Cobb" },
           },
         },
         Movie: {

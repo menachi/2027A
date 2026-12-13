@@ -216,12 +216,27 @@ const handleLogout = run(async () => {
 function movieFromForm(form) {
   const fields = Object.fromEntries(new FormData(form));
   const movie = {};
-  for (const key of ["title", "director", "genre", "description"]) {
+  for (const key of ["title", "director", "genre", "description", "plot"]) {
     if (fields[key]?.trim()) movie[key] = fields[key].trim();
   }
   if (fields.year) movie.year = Number(fields.year);
+  const cast = parseCast(fields.cast ?? "");
+  if (cast.length > 0) movie.cast = cast;
   return movie;
 }
+
+/** "Actor as Character" per line <-> [{ actor, role }]. */
+function parseCast(text) {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const at = line.indexOf(" as ");
+      return at === -1 ? { actor: line } : { actor: line.slice(0, at).trim(), role: line.slice(at + 4).trim() };
+    });
+}
+const castToText = (cast = []) => cast.map((c) => (c.role ? `${c.actor} as ${c.role}` : c.actor)).join("\n");
 
 const selectedMovie = () => state.movies.find((m) => m._id === state.selectedId) || null;
 
@@ -443,7 +458,7 @@ function renderDetail() {
 function field(name, label, value, attrs = {}) {
   const input =
     attrs.type === "textarea"
-      ? h("textarea", { name, rows: 3 }, value ?? "")
+      ? h("textarea", { name, rows: attrs.rows ?? 3 }, value ?? "")
       : h("input", { name, value: value ?? "", ...attrs });
   return h("label", { class: "field" }, h("span", {}, label), input);
 }
@@ -463,7 +478,9 @@ function renderMovieInfo() {
         field("year", "Year", movie.year, { type: "number" }),
         field("director", "Director", movie.director),
         field("genre", "Genre", movie.genre),
-        field("description", "Description", movie.description, { type: "textarea" }),
+        field("description", "Short description", movie.description, { type: "textarea" }),
+        field("plot", "Plot (detailed)", movie.plot, { type: "textarea", rows: 10 }),
+        field("cast", "Cast (one per line: Actor as Character)", castToText(movie.cast), { type: "textarea", rows: 8 }),
         h(
           "div",
           { class: "row" },
@@ -518,7 +535,41 @@ function renderMovieInfo() {
         : null
     ),
     meta ? h("p", { class: "muted" }, meta) : null,
-    movie.description ? h("p", {}, movie.description) : null
+    movie.description ? h("p", { class: "description" }, movie.description) : null,
+    movie.cast?.length
+      ? h(
+          "p",
+          { class: "starring" },
+          h("strong", {}, "Starring: "),
+          movie.cast
+            .slice(0, 4)
+            .map((c) => c.actor)
+            .join(", ")
+        )
+      : null,
+    movie.cast?.length
+      ? h(
+          "details",
+          { class: "cast" },
+          h("summary", {}, `Full cast (${movie.cast.length})`),
+          h(
+            "ul",
+            { class: "cast-list" },
+            movie.cast.map((c) =>
+              h("li", {}, h("span", {}, c.actor), c.role ? h("span", { class: "muted" }, ` as ${c.role}`) : null)
+            )
+          )
+        )
+      : null,
+    // Collapsed by default: the plot is long and contains spoilers.
+    movie.plot
+      ? h(
+          "details",
+          { class: "plot" },
+          h("summary", {}, "Plot (contains spoilers)"),
+          movie.plot.split(/\n\s*\n/).map((paragraph) => h("p", {}, paragraph.trim()))
+        )
+      : null
   );
 }
 

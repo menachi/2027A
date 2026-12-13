@@ -80,6 +80,70 @@ describe("Movies CRUD flow", () => {
   });
 });
 
+describe("Plot", () => {
+  it("stores and returns a plot, and PUT without it removes it", async () => {
+    const plot = "Dom Cobb steals secrets from dreams.\n\nHe is offered one last job.";
+    const created = await request(app)
+      .post("/movies")
+      .set(...auth)
+      .send({ title: "Inception", description: "Dream heist.", plot: `  ${plot}  ` });
+    expect(created.status).toBe(201);
+    expect(created.body.plot).toBe(plot); // trimmed, paragraphs kept
+
+    const fetched = await request(app).get(`/movies/${created.body._id}`);
+    expect(fetched.body.plot).toBe(plot);
+
+    const put = await request(app)
+      .put(`/movies/${created.body._id}`)
+      .set(...auth)
+      .send({ title: "Inception" });
+    expect(put.body.plot).toBeUndefined();
+  });
+
+  it("rejects a plot longer than 10000 characters", async () => {
+    const res = await request(app)
+      .post("/movies")
+      .set(...auth)
+      .send({ title: "Long", plot: "x".repeat(10001) });
+    expect(res.status).toBe(400);
+  });
+});
+
+describe("Cast", () => {
+  const cast = [
+    { actor: "Leonardo DiCaprio", role: "Dom Cobb" },
+    { actor: " Elliot Page ", role: "Ariadne" },
+  ];
+
+  it("stores the cast in order (trimmed) and returns it", async () => {
+    const created = await request(app).post("/movies").set(...auth).send({ title: "Inception", cast });
+    expect(created.status).toBe(201);
+    expect(created.body.cast).toEqual([
+      { actor: "Leonardo DiCaprio", role: "Dom Cobb" },
+      { actor: "Elliot Page", role: "Ariadne" },
+    ]);
+  });
+
+  it("omits cast on movies without one", async () => {
+    const created = await request(app).post("/movies").set(...auth).send({ title: "No cast" });
+    expect(created.body.cast).toBeUndefined();
+  });
+
+  it("rejects a cast member without an actor (400)", async () => {
+    const res = await request(app).post("/movies").set(...auth).send({ title: "X", cast: [{ role: "Nobody" }] });
+    expect(res.status).toBe(400);
+  });
+
+  it("rejects a cast of the wrong type on update with 400, not 500", async () => {
+    const movie = await Movie.create({ title: "Heat" });
+    const res = await request(app)
+      .put(`/movies/${movie._id}`)
+      .set(...auth)
+      .send({ title: "Heat", cast: "Al Pacino" });
+    expect(res.status).toBe(400);
+  });
+});
+
 describe("Validation", () => {
   it("POST without title returns 400", async () => {
     const res = await request(app).post("/movies").set(...auth).send({ year: 2000 });

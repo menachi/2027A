@@ -1,92 +1,120 @@
 /**
- * Seeds the dev database with the data set used by the e2e tests, so it can be browsed
- * in the demo page (/app/). Additive and idempotent: it only inserts what is missing and
- * never deletes or overwrites existing users, movies or reviews.
+ * Seeds the dev database with the seed data set (scripts/seed-data.ts): the e2e test users and
+ * reviews plus a catalog of movies with descriptions and detailed plots, so the data can be
+ * browsed in the demo page (/app/).
+ *
+ * Additive and idempotent: it inserts what is missing and fills movie fields that are empty,
+ * but never deletes anything or overwrites a value that is already set, unless --refresh is
+ * given: then the seed movies' director, genre, description, plot and cast are overwritten
+ * with the data set's values (reviews and other movies are still never touched).
+ *
+ * It also gives one movie ~1000 synthetic reviews (scripts/seed-bulk.ts).
  *
  *   npm run seed                                   (MONGO_URI or the default dev DB)
+ *   npm run seed -- --refresh                      (also update the seed movies' fields)
  *   MONGO_URI=mongodb://localhost:27017/other npm run seed
  */
 import mongoose from "mongoose";
-import Movie from "../src/models/movie.model";
+import Movie, { type IMovie } from "../src/models/movie.model";
 import Review from "../src/models/review.model";
 import User from "../src/models/user.model";
 import { hashPassword } from "../src/utils/password";
+import { BULK_MOVIE_TITLE, BULK_TOTAL_REVIEWS, generateBulkReviews } from "./seed-bulk";
+import { SEED_MOVIES, SEED_PASSWORD, SEED_USERS } from "./seed-data";
 
 const MONGO_URI = process.env.MONGO_URI || "mongodb://localhost:27017/movie-reviews";
 
-// Same password as the e2e tests (tests/e2e/*.e2e.test.ts). Dev data only.
-const PASSWORD = "secret123";
+// Movie fields the seed may fill in on an existing movie when they are empty.
+const FILLABLE_FIELDS = ["director", "genre", "description", "plot", "cast"] as const;
+const REFRESH = process.argv.includes("--refresh");
 
-const USERS = [
-  { email: "alice@example.com", displayName: "Alice" },
-  { email: "bob@example.com", displayName: "Bob" },
-  { email: "carol@example.com", displayName: "Carol" },
-];
-
-const MOVIES = [
-  {
-    title: "Inception",
-    year: 2010,
-    director: "Christopher Nolan",
-    genre: "Sci-Fi",
-    reviews: [
-      { by: "alice@example.com", rating: 5, text: "Mind-bending." },
-      { by: "bob@example.com", rating: 3, text: "Drags a bit." },
-      { by: "carol@example.com", rating: 4, text: "Great film." },
-    ],
-  },
-  { title: "Toy Story 3", year: 2010, reviews: [] }, // no reviews: shows the empty summary state
-  {
-    title: "Heat",
-    year: 1995,
-    reviews: [
-      { by: "alice@example.com", rating: 5, text: "Incredible heist sequences." },
-      { by: "bob@example.com", rating: 4, text: "Great cast, a bit long." },
-      { by: "carol@example.com", rating: 1, text: "Boring." },
-    ],
-  },
-];
+const isEmpty = (value: unknown) => value == null || value === "" || (Array.isArray(value) && value.length === 0);
 
 const main = async () => {
   await mongoose.connect(MONGO_URI);
   await mongoose.connection.syncIndexes();
-  const created = { users: 0, movies: 0, reviews: 0 };
-  const skipped = { users: 0, movies: 0, reviews: 0 };
+  const stats = { usersCreated: 0, moviesCreated: 0, moviesUpdated: 0, reviewsCreated: 0 };
 
   const userIds = new Map<string, mongoose.Types.ObjectId>();
-  for (const { email, displayName } of USERS) {
+  for (const { email, displayName } of SEED_USERS) {
     let user = await User.findOne({ email });
-    if (user) skipped.users++;
-    else {
-      user = await User.create({ email, displayName, password: await hashPassword(PASSWORD) });
-      created.users++;
+    if (!user) {
+      user = await User.create({ email, displayName, password: await hashPassword(SEED_PASSWORD) });
+      stats.usersCreated++;
     }
     userIds.set(email, user._id);
   }
 
-  for (const { reviews, ...fields } of MOVIES) {
+  for (const { reviews, source: _source, ...fields } of SEED_MOVIES) {
     let movie = await Movie.findOne({ title: fields.title, year: fields.year });
-    if (movie) skipped.movies++;
-    else {
+    if (!movie) {
       movie = await Movie.create(fields);
-      created.movies++;
+      stats.moviesCreated++;
+    } else {
+      // Only fill what is empty (edits made in the app are kept), unless --refresh.
+      const update: Partial<IMovie> = {};
+      for (const key of FILLABLE_FIELDS) {
+        const wanted = fields[key];
+        if (isEmpty(wanted)) continue;
+        if (REFRESH ? JSON.stringify(movie.toObject()[key]) !== JSON.stringify(wanted) : isEmpty(movie[key])) {
+          (update as Record<string, unknown>)[key] = wanted;
+        }
+      }
+      if (Object.keys(update).length > 0) {
+        await Movie.updateOne({ _id: movie._id }, { $set: update }, { runValidators: true });
+        stats.moviesUpdated++;
+      }
     }
+
     for (const { by, rating, text } of reviews) {
       const author = userIds.get(by)!;
       // One review per user per movie (unique index): keep an existing one as it is.
-      if (await Review.exists({ movie: movie._id, author })) skipped.reviews++;
-      else {
+      if (!(await Review.exists({ movie: movie._id, author }))) {
         await Review.create({ movie: movie._id, author, rating, text });
-        created.reviews++;
+        stats.reviewsCreated++;
       }
     }
   }
 
-  console.log(`Seeded ${MONGO_URI}`);
-  console.log(`  created: ${JSON.stringify(created)}`);
-  console.log(`  already there (left unchanged): ${JSON.stringify(skipped)}`);
-  console.log(`  log in as ${USERS.map((u) => u.email).join(", ")} (password from the e2e tests)`);
+  const bulk = await seedBulkReviews();
+
+  console.log(`Seeded ${MONGO_URI}: ${JSON.stringify({ ...stats, ...bulk })}`);
+  console.log(
+    `  ${SEED_MOVIES.length} movies in the data set; ` +
+      (REFRESH ? "their fields were refreshed from the data set." : "existing values were kept (use --refresh to update).")
+  );
+  console.log(`  Log in as ${SEED_USERS.map((u) => u.email).join(", ")} (password from the e2e tests).`);
 };
+
+/** Tops the bulk movie up to BULK_TOTAL_REVIEWS reviews by synthetic users (see seed-bulk.ts). */
+async function seedBulkReviews() {
+  const movie = await Movie.findOne({ title: BULK_MOVIE_TITLE });
+  if (!movie) return { bulkUsersCreated: 0, bulkReviewsCreated: 0 };
+  const handWritten = SEED_MOVIES.find((m) => m.title === BULK_MOVIE_TITLE)?.reviews.length ?? 0;
+  const generated = generateBulkReviews(BULK_TOTAL_REVIEWS - handWritten);
+
+  // Users: one bcrypt hash shared by all synthetic users (hashing ~1000 passwords takes minutes).
+  const emails = generated.map((r) => r.email);
+  const existing = new Map((await User.find({ email: { $in: emails } }, "_id email")).map((u) => [u.email, u._id]));
+  const newUsers = generated.filter((r) => !existing.has(r.email));
+  if (newUsers.length > 0) {
+    const password = await hashPassword(SEED_PASSWORD);
+    const created = await User.insertMany(newUsers.map(({ email, displayName }) => ({ email, displayName, password })));
+    for (const u of created) existing.set(u.email, u._id);
+  }
+
+  // Reviews: skip users who already reviewed the movie; keep the generated (older) dates.
+  const reviewed = new Set(
+    (await Review.find({ movie: movie._id, author: { $in: [...existing.values()] } }, "author")).map((r) => String(r.author))
+  );
+  const newReviews = generated
+    .map((r) => ({ ...r, author: existing.get(r.email)! }))
+    .filter((r) => !reviewed.has(String(r.author)))
+    .map(({ author, rating, text, createdAt }) => ({ movie: movie._id, author, rating, text, createdAt, updatedAt: createdAt }));
+  if (newReviews.length > 0) await Review.insertMany(newReviews, { timestamps: false });
+
+  return { bulkUsersCreated: newUsers.length, bulkReviewsCreated: newReviews.length };
+}
 
 main()
   .catch((err) => {

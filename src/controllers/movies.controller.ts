@@ -10,8 +10,8 @@ const notFound = (res: Response) => res.status(404).json({ error: "Movie not fou
 
 // Only these fields can be set from a request body (no _id, timestamps, etc.).
 const pickMovieFields = (body: Partial<IMovie> = {}): Partial<IMovie> => {
-  const { title, year, director, genre, description } = body;
-  return { title, year, director, genre, description };
+  const { title, year, director, genre, description, plot, cast } = body;
+  return { title, year, director, genre, description, plot, cast };
 };
 
 export const getAllMovies = async (req: Request, res: Response) => {

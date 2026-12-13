@@ -34,6 +34,7 @@ All source lives in `src/` and compiles to `dist/` (gitignored). Paths below are
 - Refresh tokens **rotate**: each `/refresh` consumes the old token and issues a new one. If a validly signed token that is no longer stored is presented (reuse), all of that user's refresh tokens are revoked.
 - Duplicate email → Mongo error 11000 → 409 in the central error handler in `app.ts`.
 - Movie writes (POST/PUT/DELETE) require `requireAuth`. GETs are public.
+- Movies have `title` (required), `year`, `director`, `genre`, a `description` (≤ 1000 chars), a detailed `plot` (≤ 10000 chars, may contain spoilers; the demo page shows it collapsed) and a `cast` array of `{ actor (required), role }` in billing order (≤ 200 members, no `_id`s, omitted when there is none). PUT is a full replacement, so omitted fields, `plot` and `cast` included, are removed. A wrongly typed field in an update (Mongoose `CastError`) → 400.
 - Users have an optional public `displayName` (register defaults it to the part of the email before `@`). Emails are never exposed publicly.
 
 ## Reviews and LLM summary
@@ -71,7 +72,7 @@ New resources (such as reviews) should follow the same route → controller → 
 - Run the server: `npm start` (builds first via `prestart`, then runs `node dist/index.js`)
 - Dev server with reload: `npm run dev` (`tsx watch src/index.ts`, no build needed)
 - Type-check everything, including tests and scripts: `npm run typecheck` (`tsc`, no emit)
-- Seed the dev DB with the e2e data set: `npm run seed` (`scripts/seed.ts`). It adds users alice/bob/carol@example.com (password `secret123`, as in the e2e tests), the movies Inception, Toy Story 3 and Heat, and 6 reviews. It is additive and idempotent (inserts only what's missing, never deletes or overwrites) and honors `MONGO_URI`.
+- Seed the dev DB: `npm run seed` (`scripts/seed.ts`, data in `scripts/seed-data.ts`). It adds 6 users, alice/bob/carol/dave/erin/frank@example.com (password `secret123`, as in the e2e tests), 12 well-known movies with year, director, genre, a description, a detailed `plot` and the full `cast`, and 60 hand-written reviews (the e2e ones plus fictional sample reviews written for the seed, with mixed ratings, 4–6 per movie). Facts and cast lists come from each film's English Wikipedia article (the `source` URL on each entry); the descriptions and plots are written in our own words, not copied. It also tops **Inception up to 1000 reviews** with synthetic reviews from `scripts/seed-bulk.ts` (users `reviewer0001…@example.com`, deterministic PRNG, dates spread over the past two years so the hand-written reviews stay newest; all synthetic users share one bcrypt hash and are inserted with `insertMany`). It is additive and idempotent: it inserts what's missing and fills only **empty** movie fields, never deleting. `npm run seed -- --refresh` also overwrites the seed movies' director/genre/description/plot/cast with the data set's values. It honors `MONGO_URI`.
 - Run on a different port or database: `PORT=4000 MONGO_URI=mongodb://localhost:27017/other-db npm start`
 
 - Run all tests: `npm test` (Jest, `--runInBand`, because the e2e files share one test DB)
