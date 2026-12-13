@@ -275,6 +275,30 @@ button.link {
   color: #e8a317;
 }
 
+.description {
+  font-size: 1.02rem;
+}
+.cast summary,
+.plot summary {
+  cursor: pointer;
+  color: var(--accent);
+  margin-top: 4px;
+}
+.cast-list {
+  columns: 2 260px;
+  margin: 6px 0;
+  padding-left: 18px;
+  font-size: 0.92rem;
+}
+.cast-list li {
+  break-inside: avoid;
+  margin-bottom: 2px;
+}
+.plot p {
+  line-height: 1.55;
+  max-width: 75ch;
+}
+
 .summary-text {
   font-size: 1.05rem;
   line-height: 1.5;

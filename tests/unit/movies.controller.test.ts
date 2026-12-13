@@ -139,6 +139,8 @@ describe("createMovie", () => {
       director: "Nolan",
       genre: "Sci-Fi",
       description: "Dreams",
+      plot: "A thief enters dreams.",
+      cast: [{ actor: "Leonardo DiCaprio", role: "Dom Cobb" }],
       _id: "hacked",
       foo: "bar",
     };
@@ -151,6 +153,8 @@ describe("createMovie", () => {
       director: "Nolan",
       genre: "Sci-Fi",
       description: "Dreams",
+      plot: "A thief enters dreams.",
+      cast: [{ actor: "Leonardo DiCaprio", role: "Dom Cobb" }],
     });
     expect(res.status).toHaveBeenCalledWith(201);
     expect(res.json).toHaveBeenCalledWith(created);
@@ -188,7 +192,7 @@ describe("updateMovie", () => {
       VALID_ID,
       {
         $set: { title: "New", year: 2020 },
-        $unset: { director: "", genre: "", description: "" },
+        $unset: { director: "", genre: "", description: "", plot: "", cast: "" },
       },
       { returnDocument: "after", runValidators: true }
     );

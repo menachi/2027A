@@ -29,6 +29,10 @@ const errorHandler: ErrorRequestHandler = (err, req, res, next) => {
   if (err.name === "ValidationError") {
     return res.status(400).json({ error: err.message });
   }
+  if (err.name === "CastError") {
+    // A body value of the wrong type (e.g. `cast` sent as a string) in an update.
+    return res.status(400).json({ error: `Invalid value for ${err.path}` });
+  }
   if (err instanceof LlmError) {
     // 503: Ollama unreachable / model missing; 502: unusable model output.
     return res.status(err.status).json({ error: err.message });

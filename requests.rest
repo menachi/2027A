@@ -74,7 +74,13 @@ Content-Type: application/json
   "year": 2014,
   "director": "Christopher Nolan",
   "genre": "Sci-Fi",
-  "description": "A team of explorers travels through a wormhole in space to ensure humanity's survival."
+  "description": "A team of explorers travels through a wormhole in space to ensure humanity's survival.",
+  "plot": "Earth is dying. Former pilot Cooper joins a NASA mission through a wormhole to find a new home.\n\nTime dilation near a black hole costs him decades with his daughter.",
+  "cast": [
+    { "actor": "Matthew McConaughey", "role": "Cooper" },
+    { "actor": "Anne Hathaway", "role": "Dr. Amelia Brand" },
+    { "actor": "Jessica Chastain", "role": "Murph" }
+  ]
 }
 
 ### Get all movies
