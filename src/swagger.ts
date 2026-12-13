@@ -52,6 +52,12 @@ const options: swaggerJsdoc.Options = {
           properties: {
             email: { type: "string", format: "email", example: "user@example.com" },
             password: { type: "string", minLength: 6, example: "secret123" },
+            displayName: {
+              type: "string",
+              maxLength: 50,
+              example: "Alice",
+              description: "Register only. Public name shown on reviews; defaults to the part of the email before @.",
+            },
           },
         },
         User: {
@@ -59,6 +65,7 @@ const options: swaggerJsdoc.Options = {
           properties: {
             _id: { type: "string", example: "665f1c2e8b3a4d0012345679" },
             email: { type: "string", format: "email", example: "user@example.com" },
+            displayName: { type: "string", example: "user" },
             createdAt: { type: "string", format: "date-time" },
             updatedAt: { type: "string", format: "date-time" },
           },
@@ -79,6 +86,66 @@ const options: swaggerJsdoc.Options = {
             { $ref: "#/components/schemas/TokenPair" },
           ],
         },
+        ReviewInput: {
+          type: "object",
+          required: ["rating", "text"],
+          properties: {
+            rating: { type: "integer", minimum: 1, maximum: 5, example: 4 },
+            text: { type: "string", maxLength: 2000, example: "Great visuals, but the plot drags." },
+          },
+        },
+        Review: {
+          allOf: [
+            { $ref: "#/components/schemas/ReviewInput" },
+            {
+              type: "object",
+              properties: {
+                _id: { type: "string", example: "665f1c2e8b3a4d00123456aa" },
+                movie: { type: "string", example: "665f1c2e8b3a4d0012345678" },
+                author: {
+                  type: "object",
+                  description: "Only the public name; the email is never returned.",
+                  properties: {
+                    _id: { type: "string", example: "665f1c2e8b3a4d0012345679" },
+                    displayName: { type: "string", example: "Alice" },
+                  },
+                },
+                createdAt: { type: "string", format: "date-time" },
+                updatedAt: { type: "string", format: "date-time" },
+              },
+            },
+          ],
+        },
+        ReviewList: {
+          type: "object",
+          properties: {
+            items: { type: "array", items: { $ref: "#/components/schemas/Review" } },
+            total: { type: "integer", example: 42 },
+            page: { type: "integer", example: 1 },
+            limit: { type: "integer", example: 20 },
+          },
+        },
+        ReviewSummary: {
+          type: "object",
+          properties: {
+            movieId: { type: "string" },
+            reviewCount: { type: "integer", description: "All reviews of the movie (live)", example: 12 },
+            averageRating: {
+              type: "number",
+              nullable: true,
+              description: "Average over all reviews (live), rounded to 1 decimal",
+              example: 3.8,
+            },
+            summarizedCount: { type: "integer", description: "Reviews sent to the LLM", example: 12 },
+            summary: { type: "string", nullable: true },
+            pros: { type: "array", items: { type: "string" } },
+            cons: { type: "array", items: { type: "string" } },
+            sentiment: { type: "string", enum: ["positive", "mixed", "negative"], nullable: true },
+            model: { type: "string", example: "llama3.1:8b" },
+            cached: { type: "boolean" },
+            generatedAt: { type: "string", format: "date-time", nullable: true },
+          },
+        },
         RefreshTokenBody: {
           type: "object",
           required: ["refreshToken"],
@@ -93,6 +160,20 @@ const options: swaggerJsdoc.Options = {
           schema: { type: "string" },
           description: "Movie ObjectId",
         },
+        MovieIdPath: {
+          in: "path",
+          name: "movieId",
+          required: true,
+          schema: { type: "string" },
+          description: "Movie ObjectId",
+        },
+        ReviewId: {
+          in: "path",
+          name: "reviewId",
+          required: true,
+          schema: { type: "string" },
+          description: "Review ObjectId",
+        },
       },
       responses: {
         Unauthorized: {
@@ -101,6 +182,22 @@ const options: swaggerJsdoc.Options = {
         },
         NotFound: {
           description: "Resource not found (also returned for malformed ids)",
+          content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
+        },
+        Forbidden: {
+          description: "Authenticated, but not allowed (e.g. not the review's author)",
+          content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
+        },
+        Conflict: {
+          description: "Duplicate (e.g. you already reviewed this movie)",
+          content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
+        },
+        LlmBadResponse: {
+          description: "The LLM returned unusable output",
+          content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
+        },
+        LlmUnavailable: {
+          description: "The LLM (Ollama) is unreachable, timed out, or the model is not pulled",
           content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
         },
         ValidationError: {

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Movie Reviews API demo</title>
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <h1>🎬 Movie Reviews API demo</h1>
+      <nav>
+        <a href="/api-docs" target="_blank" rel="noopener">Swagger docs ↗</a>
+        <span id="user-area"></span>
+      </nav>
+    </header>
+
+    <main>
+      <section id="auth-panel" class="card">
+        <h2>Log in or register</h2>
+        <form id="auth-form" class="row">
+          <input name="email" type="email" placeholder="Email" required autocomplete="username" />
+          <input
+            name="password"
+            type="password"
+            placeholder="Password (min 6)"
+            required
+            minlength="6"
+            autocomplete="current-password"
+          />
+          <input name="displayName" placeholder="Display name (register, optional)" maxlength="50" />
+          <button type="submit" value="login">Log in</button>
+          <button type="submit" value="register" class="secondary">Register</button>
+        </form>
+      </section>
+
+      <div class="layout">
+        <aside id="movies-panel" class="card">
+          <h2>Movies</h2>
+          <form id="filter-form" class="row">
+            <input name="year" type="number" placeholder="Filter by year" />
+            <button type="submit" class="secondary">Filter</button>
+            <button type="button" id="clear-filter" class="link">Clear</button>
+          </form>
+          <ul id="movie-list" class="movie-list"></ul>
+
+          <form id="new-movie-form" class="stack" hidden>
+            <h3>+ New movie</h3>
+            <input name="title" placeholder="Title *" required />
+            <input name="year" type="number" placeholder="Year" />
+            <input name="director" placeholder="Director" />
+            <input name="genre" placeholder="Genre" />
+            <textarea name="description" rows="2" placeholder="Description"></textarea>
+            <button type="submit">Create movie</button>
+          </form>
+          <p id="login-hint" class="muted">Log in to add, edit or delete movies and reviews.</p>
+        </aside>
+
+        <section id="detail">
+          <div id="empty-detail" class="card muted">Select a movie to see its reviews and AI summary.</div>
+          <div id="movie-info" class="card" hidden></div>
+          <div id="summary" class="card" hidden></div>
+          <div id="reviews" class="card" hidden></div>
+        </section>
+      </div>
+
+      <details id="log" class="card">
+        <summary>API log (<span id="log-count">0</span> requests)</summary>
+        <button type="button" id="clear-log" class="link">Clear</button>
+        <ul id="log-list" class="log-list"></ul>
+      </details>
+    </main>
+
+    <div id="toasts" aria-live="polite"></div>
+  </body>
+</html>

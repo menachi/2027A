@@ -125,3 +125,90 @@ Content-Type: application/json
 {
   "title": "No Auth"
 }
+
+### ---------- Reviews (run Login and "Create a movie" first) ----------
+
+### Register a second user (to test that only the author can change a review)
+# @name registerBob
+POST http://localhost:3000/auth/register
+Content-Type: application/json
+
+{
+  "email": "bob@example.com",
+  "password": "secret123",
+  "displayName": "Bob"
+}
+
+### Create a review (as alice) - later requests use its _id
+# @name createReview
+POST http://localhost:3000/movies/{{createMovie.response.body._id}}/reviews
+Authorization: Bearer {{login.response.body.accessToken}}
+Content-Type: application/json
+
+{
+  "rating": 5,
+  "text": "Stunning visuals and a moving story about time and love. The docking scene is unforgettable."
+}
+
+### Create a review (as bob)
+POST http://localhost:3000/movies/{{createMovie.response.body._id}}/reviews
+Authorization: Bearer {{registerBob.response.body.accessToken}}
+Content-Type: application/json
+
+{
+  "rating": 3,
+  "text": "Great score by Hans Zimmer, but the science exposition drags and it runs too long."
+}
+
+### List a movie's reviews (newest first, paginated; authors shown by displayName only)
+GET http://localhost:3000/movies/{{createMovie.response.body._id}}/reviews?page=1&limit=20
+
+### Get a review
+GET http://localhost:3000/movies/{{createMovie.response.body._id}}/reviews/{{createReview.response.body._id}}
+
+### Update your review (full replacement: rating and text are both required)
+PUT http://localhost:3000/movies/{{createMovie.response.body._id}}/reviews/{{createReview.response.body._id}}
+Authorization: Bearer {{login.response.body.accessToken}}
+Content-Type: application/json
+
+{
+  "rating": 4,
+  "text": "Still stunning on rewatch, though the third act is a bit long."
+}
+
+### Update someone else's review (expect 403)
+PUT http://localhost:3000/movies/{{createMovie.response.body._id}}/reviews/{{createReview.response.body._id}}
+Authorization: Bearer {{registerBob.response.body.accessToken}}
+Content-Type: application/json
+
+{
+  "rating": 1,
+  "text": "hijacked"
+}
+
+### Review the same movie twice (expect 409)
+POST http://localhost:3000/movies/{{createMovie.response.body._id}}/reviews
+Authorization: Bearer {{login.response.body.accessToken}}
+Content-Type: application/json
+
+{
+  "rating": 2,
+  "text": "Second review"
+}
+
+### ---------- Review summary (local Ollama LLM; needs Ollama running) ----------
+
+### LLM summary of the movie's reviews (first call ~5-15 s, then cached)
+GET http://localhost:3000/movies/{{createMovie.response.body._id}}/reviews/summary
+Authorization: Bearer {{login.response.body.accessToken}}
+
+### Force regeneration (ignored while the cached summary is younger than the cooldown)
+GET http://localhost:3000/movies/{{createMovie.response.body._id}}/reviews/summary?refresh=true
+Authorization: Bearer {{login.response.body.accessToken}}
+
+### Summary without a token (expect 401)
+GET http://localhost:3000/movies/{{createMovie.response.body._id}}/reviews/summary
+
+### Delete your review
+DELETE http://localhost:3000/movies/{{createMovie.response.body._id}}/reviews/{{createReview.response.body._id}}
+Authorization: Bearer {{login.response.body.accessToken}}

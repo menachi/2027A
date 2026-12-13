@@ -12,7 +12,19 @@ jest.mock("../../src/models/movie.model", () => ({
   },
 }));
 
+// deleteMovie cascades to reviews and cached summaries.
+jest.mock("../../src/models/review.model", () => ({
+  __esModule: true,
+  default: { deleteMany: jest.fn() },
+}));
+jest.mock("../../src/models/reviewSummary.model", () => ({
+  __esModule: true,
+  default: { deleteMany: jest.fn() },
+}));
+
 import MovieModel from "../../src/models/movie.model";
+import ReviewModel from "../../src/models/review.model";
+import ReviewSummaryModel from "../../src/models/reviewSummary.model";
 import {
   getAllMovies,
   getMovieById,
@@ -26,6 +38,9 @@ const Movie = MovieModel as unknown as Record<
   "find" | "findById" | "create" | "findByIdAndUpdate" | "findByIdAndDelete",
   jest.Mock
 >;
+
+const Review = ReviewModel as unknown as Record<"deleteMany", jest.Mock>;
+const ReviewSummary = ReviewSummaryModel as unknown as Record<"deleteMany", jest.Mock>;
 
 const VALID_ID = "64b7f0c2a1b2c3d4e5f60718";
 const INVALID_ID = "not-an-id";
@@ -209,13 +224,17 @@ describe("deleteMovie", () => {
     expect(res.status).toHaveBeenCalledWith(404);
   });
 
-  it("returns 204 on successful delete", async () => {
+  it("returns 204 on successful delete and deletes the movie's reviews and summaries", async () => {
     Movie.findByIdAndDelete.mockResolvedValue({ _id: VALID_ID });
+    Review.deleteMany.mockResolvedValue({ deletedCount: 2 });
+    ReviewSummary.deleteMany.mockResolvedValue({ deletedCount: 1 });
     const res = mockRes();
 
     await deleteMovie(mockReq({ params: { id: VALID_ID } }), res);
 
     expect(Movie.findByIdAndDelete).toHaveBeenCalledWith(VALID_ID);
+    expect(Review.deleteMany).toHaveBeenCalledWith({ movie: VALID_ID });
+    expect(ReviewSummary.deleteMany).toHaveBeenCalledWith({ movie: VALID_ID });
     expect(res.status).toHaveBeenCalledWith(204);
     expect(res.send).toHaveBeenCalled();
   });

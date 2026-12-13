@@ -38,6 +38,12 @@ describe("POST /auth/register", () => {
     expect(typeof res.body.refreshToken).toBe("string");
   });
 
+  it("defaults displayName to the part of the email before @, or uses the given one", async () => {
+    expect((await register()).body.user.displayName).toBe("alice");
+    const res = await register({ email: "bob@example.com", password: PASSWORD, displayName: " Bob " });
+    expect(res.body.user.displayName).toBe("Bob");
+  });
+
   it("stores a bcrypt hash, not the plain password", async () => {
     await register();
     const user = await User.findOne({ email: EMAIL }).select("+password");

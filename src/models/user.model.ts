@@ -2,6 +2,8 @@ import mongoose, { type HydratedDocument } from "mongoose";
 
 export interface IUser {
   email: string;
+  // Public name shown on reviews (the email is never exposed publicly).
+  displayName?: string;
   password: string;
   refreshTokens: string[];
 }
@@ -17,6 +19,7 @@ const userSchema = new mongoose.Schema<IUser>(
       trim: true,
       match: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "is not a valid email address"],
     },
+    displayName: { type: String, trim: true, maxlength: 50 },
     password: { type: String, required: true, select: false },
     // Currently valid refresh tokens (one per active session/device).
     refreshTokens: { type: [String], select: false, default: [] },
