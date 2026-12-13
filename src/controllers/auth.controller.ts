@@ -5,6 +5,13 @@ import { issueTokens, verifyRefreshToken, type TokenPayload } from "../utils/tok
 
 const MIN_PASSWORD_LENGTH = 6;
 
+// Uses the given displayName, or falls back to the part of the email before "@".
+const resolveDisplayName = (displayName: unknown, email: unknown): string | undefined => {
+  if (typeof displayName === "string" && displayName.trim()) return displayName.trim();
+  if (typeof email === "string") return email.trim().split("@")[0] || undefined;
+  return undefined;
+};
+
 const invalidCredentials = (res: Response) =>
   res.status(401).json({ error: "Invalid email or password" });
 
@@ -22,7 +29,7 @@ const decodeRefreshToken = (token: unknown): TokenPayload | null => {
 };
 
 export const register = async (req: Request, res: Response) => {
-  const { email, password } = req.body || {};
+  const { email, password, displayName } = req.body || {};
   // Length is checked here (not in the schema) because the model only ever sees the hash.
   if (typeof password !== "string" || password.length < MIN_PASSWORD_LENGTH) {
     return res
@@ -30,7 +37,11 @@ export const register = async (req: Request, res: Response) => {
       .json({ error: `password must be at least ${MIN_PASSWORD_LENGTH} characters` });
   }
   // Duplicate email -> Mongo error 11000 -> 409 in the central error handler.
-  const user = await User.create({ email, password: await hashPassword(password) });
+  const user = await User.create({
+    email,
+    displayName: resolveDisplayName(displayName, email),
+    password: await hashPassword(password),
+  });
   const tokens = await issueTokens(user);
   res.status(201).json({ user, ...tokens });
 };

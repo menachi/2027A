@@ -7,6 +7,7 @@ import {
   deleteMovie,
 } from "../controllers/movies.controller";
 import { requireAuth } from "../middleware/auth.middleware";
+import reviewsRouter from "./reviews.routes";
 
 const router = express.Router();
 
@@ -129,5 +130,8 @@ router.put("/:id", requireAuth, updateMovie);
  *       404: { $ref: '#/components/responses/NotFound' }
  */
 router.delete("/:id", requireAuth, deleteMovie);
+
+// Reviews of a movie (and their LLM summary): /movies/:movieId/reviews
+router.use("/:movieId/reviews", reviewsRouter);
 
 export default router;
