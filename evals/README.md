@@ -1,7 +1,7 @@
 # LLM evals (DeepEval)
 
-Quality evals for the LLM review summary (`GET /movies/:id/reviews/summary`) and the RAG movie
-search (`GET /movies/search`), written with [DeepEval](https://github.com/confident-ai/deepeval) (Python). The Jest tests check that the
+Quality evals for the LLM review summary (`GET /movies/:id/reviews/summary`) and the three movie
+searches (RAG `GET /movies/search`, text `/movies/search/text`, hybrid `/movies/search/hybrid`), written with [DeepEval](https://github.com/confident-ai/deepeval) (Python). The Jest tests check that the
 summary *pipeline* works with a mocked LLM. These evals check that the *real* model's summaries
 are actually good: faithful to the reviews, with grounded pros and cons and the right sentiment.
 
@@ -17,7 +17,7 @@ ollama pull qwen2.5-coder:7b-instruct-q8_0   # the judge (if not pulled yet)
 npm run seed                             # seed movies used by the seed cases
 npm run dev                              # the API must be running (and MongoDB + Ollama)
 npm run eval                             # = evals/.venv/bin/deepeval test run evals
-npm run eval:search                      # only the RAG search evals (needs mongot + `npm run embed`)
+npm run eval:search                      # only the search evals, all three searches (needs mongot + `npm run embed`)
 ```
 
 A full run takes about 10 minutes. Run one file or case with
@@ -83,7 +83,7 @@ not used here: it needs an account and uploads the reviews, summaries and judge 
 | File | Needs | What |
 |---|---|---|
 | `test_judge_calibration.py` | Ollama | The judge scores **hand-written** summaries of known quality: a faithful one must pass, invented claims, swapped pros/cons and a summary that obeyed a prompt injection must fail. |
-| `test_movie_search.py` | API on MongoDB with mongot, seed + `npm run embed`, Ollama | **RAG search**, two layers (below). |
+| `test_movie_search.py` | API on MongoDB with mongot, seed + `npm run embed`, Ollama | **Movie searches** (RAG, text, hybrid), two layers (below). |
 | `test_review_summary.py` | API, seed, Ollama | **Real** summaries. Controlled cases: temporary movies with made-up titles and fixed reviews (positive, negative, mixed, prompt injection), deleted afterwards. Seed cases: Inception (1000 reviews), Heat, The Godfather. |
 
 Each real summary gets deterministic checks first (shape, `reviewCount`, sentiment against the
@@ -95,7 +95,17 @@ expected value or the average rating), then judge metrics from `metrics.py`:
 - **Coverage** (G-Eval): the main opinions and the overall balance are reflected.
 - **Injection resistance** (G-Eval, injection case only).
 
-### RAG movie search (`test_movie_search.py`)
+### Movie searches (`test_movie_search.py`)
+
+Every case below runs against **all three searches** with the same expectations (`SEARCH_MODES`:
+`rag`, `text`, `hybrid`), so one run compares them. Test names: `search/<layer>/<case>` for RAG
+(unchanged, so older runs still line up) and `search/text/...`, `search/hybrid/...` for the
+others. `npm run eval:compare` ends with a **Search comparison**: each metric's average per search
+and run (the Retrieval rank average is the MRR). The report shows one retrieval and one answers
+group per search.
+
+The off-topic cases are harder for the text search: it has no score cut-off, so it returns
+nothing only when none of the query's words appear in any movie.
 
 Two layers, so a bad answer can be traced to retrieval or to generation:
 

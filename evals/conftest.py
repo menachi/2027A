@@ -98,11 +98,14 @@ class Api:
             page += 1
         return reviews[:count]
 
-    def search(self, q: str, **params) -> dict:
-        """GET /movies/search. 503 (no mongot, Ollama down) skips the test with the reason."""
+    SEARCH_PATHS = {"rag": "/movies/search", "text": "/movies/search/text", "hybrid": "/movies/search/hybrid"}
+
+    def search(self, q: str, mode: str = "rag", **params) -> dict:
+        """GET /movies/search (mode "rag"), /movies/search/text or /movies/search/hybrid.
+        503 (no mongot, Ollama down) skips the test with the reason."""
         query = urllib.parse.urlencode({"q": q, **{k: str(v).lower() if isinstance(v, bool) else v for k, v in params.items()}})
         try:
-            return self.authed("GET", f"/movies/search?{query}")
+            return self.authed("GET", f"{self.SEARCH_PATHS[mode]}?{query}")
         except ApiError as err:
             if "-> 503" in str(err):
                 pytest.skip(f"Search unavailable: {err}")

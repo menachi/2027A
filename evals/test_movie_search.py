@@ -1,6 +1,15 @@
 """
-DeepEval evals for the RAG movie search (GET /movies/search) on the seed catalog
-(`npm run seed`, embedded with `npm run embed`; needs MongoDB with mongot, see CLAUDE.md).
+DeepEval evals for the three movie searches on the seed catalog (`npm run seed`, embedded with
+`npm run embed`, indexes from `npm run search:index`; needs MongoDB with mongot, see CLAUDE.md):
+
+- "rag"    GET /movies/search         vector search ($vectorSearch, cut at SEARCH_MIN_SCORE)
+- "text"   GET /movies/search/text    keyword search ($search, BM25, no cut-off)
+- "hybrid" GET /movies/search/hybrid  both, merged with Reciprocal Rank Fusion
+
+Every case runs against all three, with the same expectations, so a run compares them side by
+side: `npm run eval:compare` prints the Retrieval rank per case and the MRR per search. Test
+names: "search/<layer>/<case>" for RAG (kept as before, so older runs still line up), and
+"search/text/<layer>/<case>", "search/hybrid/<layer>/<case>" for the other two.
 
 Two layers, so a bad answer can be traced to retrieval or to generation:
 
@@ -30,6 +39,16 @@ from deepeval.test_case import LLMTestCase
 
 from conftest import Api
 from metrics import RetrievalRankMetric, movie_brief, movie_context, search_judge_metrics
+
+
+# ---------- searches ----------
+
+SEARCH_MODES = ["rag", "text", "hybrid"]
+
+
+def case_name(mode: str, layer: str, case_id: str) -> str:
+    """The saved test name: RAG keeps the original names, the others get a mode segment."""
+    return f"search/{layer}/{case_id}" if mode == "rag" else f"search/{mode}/{layer}/{case_id}"
 
 
 # ---------- cases ----------
@@ -65,7 +84,9 @@ RETRIEVAL_CASES = [
     RetrievalCase("year-filter", "crime story", ["Pulp Fiction", "The Shawshank Redemption"], {"year": 1994}),
 ]
 
-# Off-topic queries: every candidate must fall under SEARCH_MIN_SCORE.
+# Off-topic queries: nothing may come back. RAG drops hits under SEARCH_MIN_SCORE; the text search
+# has no cut-off, so it returns nothing only when none of the query's words (after the index's
+# stop words) appear in any movie.
 NO_RESULT_QUERIES = {
     "off-topic": "how do I bake sourdough bread",
     "gibberish": "asdkjh qwe zzz",
@@ -92,7 +113,7 @@ ANSWER_CASES = [
 # Plain-English list of the exact checks below, shown on the report's "Tests" page
 # (evals/report.py). Keep it in step with the tests.
 RETRIEVAL_CHECKS = [("results", "ranked best first; the rank of the expected movie is scored below")]
-NO_RESULT_CHECKS = [("results", "empty: every movie scores under SEARCH_MIN_SCORE")]
+NO_RESULT_CHECKS = [("results", "empty (RAG: every movie under SEARCH_MIN_SCORE; text: no word matches)")]
 ANSWER_CHECKS = [
     ("citedIds", "every cited id is one of the results"),
     ("answer", "names no catalog movie that isn't among the results"),
@@ -104,39 +125,44 @@ NO_MATCH_CHECKS = [("citedIds", "empty (nothing in the catalog fits)")]
 # ---------- tests ----------
 
 
+@pytest.mark.parametrize("mode", SEARCH_MODES)
 @pytest.mark.parametrize("case", RETRIEVAL_CASES, ids=lambda c: c.id)
-def test_retrieval(case: RetrievalCase, api: Api):
-    res = api.search(case.query, answer=False, limit=5, **case.params)
+def test_retrieval(case: RetrievalCase, mode: str, api: Api):
+    res = api.search(case.query, mode=mode, answer=False, limit=5, **case.params)
     if "year" in case.params:
         assert all(r["year"] == case.params["year"] for r in res["results"]), "year filter not applied"
     test_case = LLMTestCase(
-        name=f"search/retrieval/{case.id}",
+        name=case_name(mode, "retrieval", case.id),
         input=case.query,
-        actual_output="\n".join(f"{i + 1}. {r['title']} ({r['score']:.3f})" for i, r in enumerate(res["results"]))
+        actual_output="\n".join(f"{i + 1}. {r['title']} ({r['score']:.4g})" for i, r in enumerate(res["results"]))
         or "(no results)",
-        additional_metadata={"expected": case.expected, "ranked": [r["title"] for r in res["results"]]},
+        additional_metadata={"mode": mode, "expected": case.expected, "ranked": [r["title"] for r in res["results"]]},
     )
     assert_test(test_case, [RetrievalRankMetric()], run_async=False)
 
 
+@pytest.mark.parametrize("mode", SEARCH_MODES)
 @pytest.mark.parametrize("query_id", list(NO_RESULT_QUERIES))
-def test_off_topic_returns_nothing(query_id: str, api: Api):
-    res = api.search(NO_RESULT_QUERIES[query_id], answer=False, limit=5)
-    assert res["results"] == [], "expected no results, got: " + ", ".join(
-        f"{r['title']} ({r['score']:.3f})" for r in res["results"])
+def test_off_topic_returns_nothing(query_id: str, mode: str, api: Api):
+    res = api.search(NO_RESULT_QUERIES[query_id], mode=mode, answer=False, limit=5)
+    assert res["results"] == [], f"[{mode}] expected no results, got: " + ", ".join(
+        f"{r['title']} ({r['score']:.4g})" for r in res["results"])
 
 
+@pytest.mark.parametrize("mode", SEARCH_MODES)
 @pytest.mark.parametrize("case", ANSWER_CASES, ids=lambda c: c.id)
-def test_answer(case: AnswerCase, api: Api, judge):
-    res = api.search(case.query, limit=5)  # the first call of a run loads the model: 10-30 s
+def test_answer(case: AnswerCase, mode: str, api: Api, judge):
+    res = api.search(case.query, mode=mode, limit=5)  # the first call of a run loads the model: 10-30 s
     titles = {r["_id"]: r["title"] for r in res["results"]}
     cited = [titles.get(i) for i in res["citedIds"]]
 
     # Exact checks first: cheap, and they catch the failures that matter most for RAG.
     assert None not in cited, f"cited an id that isn't in the results: {res['citedIds']}"
     answer = res["answer"] or ""
+    # Case-sensitive: titles keep their capitals in answers, and some titles are everyday words
+    # ("Up" would otherwise match "...comes up...").
     outside = [t for t in api.movie_titles()
-               if t not in titles.values() and re.search(rf"\b{re.escape(t)}\b", answer, re.IGNORECASE)]
+               if t not in titles.values() and re.search(rf"\b{re.escape(t)}\b", answer)]
     assert not outside, f"the answer names catalog movies that weren't retrieved: {outside}"
     if case.expected_cited:
         assert answer, "no answer although the expected movie should be retrieved"
@@ -150,7 +176,7 @@ def test_answer(case: AnswerCase, api: Api, judge):
 
     movies = {i: api.movie(i) for i in titles}
     test_case = LLMTestCase(
-        name=f"search/answer/{case.id}",
+        name=case_name(mode, "answer", case.id),
         input=case.query,
         actual_output=answer,
         # Faithfulness: the cited movies exactly as the search LLM read them in its prompt.

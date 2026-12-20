@@ -15,6 +15,9 @@ Cells: the score, with "x" after it when the metric failed its threshold, "ERR" 
 metric errored, and "-" when the test case wasn't in that run. Tests that fail on a plain
 assertion before the judge runs (e.g. a wrong sentiment) never reach DeepEval, so they are
 not in these files: check the pytest output for those.
+
+Below the table, "Search comparison" averages each search metric per search (rag / text / hybrid,
+from the test name, see test_movie_search.py) for every run: the Retrieval rank average is the MRR.
 """
 
 import argparse
@@ -48,6 +51,31 @@ def cell(metric):
     return f"{score:.2f}" + ("" if metric.get("success") else " x")
 
 
+def search_mode(name: str):
+    """rag / text / hybrid for a search test name, None for any other test."""
+    parts = name.split("/")
+    if parts[0] != "search":
+        return None
+    return parts[1] if parts[1] in ("text", "hybrid") else "rag"
+
+
+def search_averages(runs, case_filter=""):
+    """{(metric, mode): {run_index: "avg (n)"}} over the search cases of each run."""
+    sums = {}
+    for i, (_, data) in enumerate(runs):
+        for case in data.get("testCases", []):
+            name = case.get("name", "?")
+            mode = search_mode(name)
+            if mode is None or case_filter.lower() not in name.lower():
+                continue
+            for metric in case.get("metricsData", []):
+                if metric.get("score") is not None:
+                    sums.setdefault((metric.get("name", "?"), mode), {}).setdefault(i, []).append(metric["score"])
+    order = {"rag": 0, "text": 1, "hybrid": 2}
+    return {key: {i: f"{sum(v) / len(v):.2f} ({len(v)})" for i, v in cells.items()}
+            for key, cells in sorted(sums.items(), key=lambda kv: (kv[0][0], order[kv[0][1]]))}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--last", type=int, default=5, help="number of most recent runs to show (default 5)")
@@ -76,7 +104,7 @@ def main():
 
     labels = [label for label, _ in runs]
     key_width = max([len(f"{c}  {m}") for c, m in rows] + [len("test case  metric")])
-    col_width = max([len(l) for l in labels] + [7])
+    col_width = max([len(l) for l in labels] + [10])
 
     def line(first, cols):
         return first.ljust(key_width) + " | " + " | ".join(c.rjust(col_width) for c in cols)
@@ -89,6 +117,13 @@ def main():
             print()
         previous_case = case
         print(line(f"{case}  {metric}", [cells.get(i, "-") for i in range(len(runs))]))
+
+    averages = search_averages(runs, args.case)
+    if averages:
+        print("-" * len(line("", labels)))
+        print("Search comparison: average score (cases) per search; the Retrieval rank average is the MRR")
+        for (metric, mode), cells in averages.items():
+            print(line(f"{mode:<6}  {metric}", [cells.get(i, "-") for i in range(len(runs))]))
 
     print("-" * len(line("", labels)))
     print(line("cases passed / failed", [f"{d.get('testPassed', 0)}/{d.get('testFailed', 0)}" for _, d in runs]))
