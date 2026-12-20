@@ -18,6 +18,11 @@ export interface IMovie {
   plot?: string;
   // Credited cast, in billing order.
   cast?: CastMember[];
+  // Vector of the movie's text for RAG search (see search/movieText.ts). Internal: never
+  // selected by default and never sent to clients.
+  embedding?: number[];
+  // Hash of the embedded text + model; missing/changed means the embedding must be (re)built.
+  embeddingHash?: string;
 }
 
 const movieSchema = new mongoose.Schema<IMovie>(
@@ -42,8 +47,19 @@ const movieSchema = new mongoose.Schema<IMovie>(
         message: `cast can have at most ${MAX_CAST} members`,
       },
     },
+    embedding: { type: [Number], select: false, default: undefined },
+    embeddingHash: { type: String, select: false },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+    toJSON: {
+      transform: (_doc, ret: Record<string, unknown>) => {
+        delete ret.embedding;
+        delete ret.embeddingHash;
+        return ret;
+      },
+    },
+  }
 );
 
 export type MovieDocument = HydratedDocument<IMovie>;

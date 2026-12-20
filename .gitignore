@@ -20,3 +20,10 @@ coverage/
 
 # Build output
 dist/
+
+# Python eval suite (evals/)
+evals/.venv/
+evals/results/
+__pycache__/
+.pytest_cache/
+.deepeval/

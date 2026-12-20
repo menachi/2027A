@@ -35,6 +35,23 @@
         </form>
       </section>
 
+      <section id="search-panel" class="card">
+        <h2>🔎 RAG search</h2>
+        <form id="search-form" class="row">
+          <input
+            name="q"
+            class="grow"
+            placeholder="e.g. a heist inside people's dreams, or a space movie about a father and daughter"
+            minlength="2"
+            maxlength="300"
+            required
+          />
+          <label class="small"><input name="answer" type="checkbox" checked /> AI answer</label>
+          <button type="submit">Search</button>
+        </form>
+        <div id="search-result"></div>
+      </section>
+
       <div class="layout">
         <aside id="movies-panel" class="card">
           <h2>Movies</h2>

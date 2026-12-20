@@ -5,6 +5,7 @@ import moviesRouter from "./routes/movies.routes";
 import authRouter from "./routes/auth.routes";
 import swaggerSpec from "./swagger";
 import { LlmError } from "./llm/errors";
+import { SearchUnavailableError } from "./search/errors";
 
 const app = express();
 
@@ -32,6 +33,9 @@ const errorHandler: ErrorRequestHandler = (err, req, res, next) => {
   if (err.name === "CastError") {
     // A body value of the wrong type (e.g. `cast` sent as a string) in an update.
     return res.status(400).json({ error: `Invalid value for ${err.path}` });
+  }
+  if (err instanceof SearchUnavailableError) {
+    return res.status(err.status).json({ error: err.message });
   }
   if (err instanceof LlmError) {
     // 503: Ollama unreachable / model missing; 502: unusable model output.

@@ -8,6 +8,7 @@
  */
 
 import type { CastMember } from "../src/models/movie.model";
+import { CATALOG_MOVIES } from "./seed-catalog";
 
 export const SEED_PASSWORD = "secret123"; // same as the e2e tests; dev data only
 
@@ -39,7 +40,8 @@ export interface SeedMovie {
   reviews: SeedReview[];
 }
 
-export const SEED_MOVIES: SeedMovie[] = [
+/** The original 12 seed movies, with full cast lists and more reviews. */
+const CORE_MOVIES: SeedMovie[] = [
   {
     title: "Inception",
     year: 2010,
@@ -630,3 +632,6 @@ Marty's plan is for George to rescue Lorraine from Marty's staged advances at th
     ],
   },
 ];
+
+/** All seed movies: the core 12 plus the extended catalog (scripts/seed-catalog/). */
+export const SEED_MOVIES: SeedMovie[] = [...CORE_MOVIES, ...CATALOG_MOVIES];

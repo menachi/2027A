@@ -22,6 +22,8 @@ const state = {
   summary: null, // last summary of the selected movie
   summaryStale: false, // reviews changed since that summary was shown
   summarizing: null, // { movieId, startedAt } while a summary request is running
+  search: null, // last /movies/search result
+  searching: null, // { startedAt, answer } while a search request is running
   log: [],
 };
 
@@ -183,6 +185,7 @@ function clearSession() {
   state.user = null;
   state.editingMovie = false;
   state.editingReviewId = null;
+  state.search = null;
   localStorage.removeItem(REFRESH_KEY);
   renderAll();
 }
@@ -395,10 +398,51 @@ function updateSummaryTimer() {
   }
 }
 
+// ---------- search (RAG) ----------
+
+const handleSearch = run(async (event) => {
+  const form = new FormData(event.target);
+  const q = String(form.get("q")).trim();
+  const answer = form.get("answer") === "on";
+  state.searching = { startedAt: Date.now(), answer };
+  renderSearch();
+  const timer = setInterval(updateSearchTimer, 250);
+  try {
+    const params = new URLSearchParams({ q });
+    if (!answer) params.set("answer", "false");
+    state.search = await api("GET", `/movies/search?${params}`);
+  } finally {
+    clearInterval(timer);
+    state.searching = null;
+    renderSearch();
+  }
+});
+
+function updateSearchTimer() {
+  const el = $("#search-timer");
+  if (el && state.searching) {
+    const seconds = ((Date.now() - state.searching.startedAt) / 1000).toFixed(0);
+    el.textContent = `${state.searching.answer ? "Searching and asking the local LLM" : "Searching"}… ${seconds}s`;
+  }
+}
+
+// A search hit may be hidden by the year filter: clear it so the movie can be selected.
+const openSearchHit = (id) =>
+  run(async () => {
+    if (!state.movies.some((m) => m._id === id)) {
+      $("#filter-form").reset();
+      state.yearFilter = "";
+      await loadMovies();
+    }
+    selectMovie(id);
+    $("#detail").scrollIntoView({ behavior: "smooth" });
+  });
+
 // ---------- rendering ----------
 
 function renderAll() {
   renderUser();
+  renderSearch();
   renderMovies();
   renderDetail();
   renderLog();
@@ -417,6 +461,75 @@ function renderUser() {
   $("#auth-panel").hidden = Boolean(user);
   $("#new-movie-form").hidden = !user;
   $("#login-hint").hidden = Boolean(user);
+}
+
+/** "View trace" link when the server traces searches (SEARCH_TRACE=true); http(s) URLs only. */
+function traceLink(s) {
+  if (typeof s.traceUrl !== "string" || !/^https?:\/\//i.test(s.traceUrl)) return null;
+  return h(
+    "a",
+    { class: "trace-link small", href: s.traceUrl, target: "_blank", rel: "noopener noreferrer" },
+    "View trace in Langfuse ↗"
+  );
+}
+
+function renderSearch() {
+  const box = $("#search-result");
+  $("#search-form").querySelector("button").disabled = !state.user || state.searching !== null;
+  if (!state.user) {
+    box.replaceChildren(h("p", { class: "muted" }, "Log in to search the catalog in plain words (local embeddings + LLM)."));
+    return;
+  }
+  if (state.searching) {
+    box.replaceChildren(
+      h("p", { class: "loading" }, h("span", { class: "spinner" }), h("span", { id: "search-timer" }, "Searching… 0s"))
+    );
+    return;
+  }
+  const s = state.search;
+  if (!s) {
+    box.replaceChildren();
+    return;
+  }
+  if (s.results.length === 0) {
+    box.replaceChildren(h("p", { class: "muted" }, `No movie matches “${s.query}”.`), traceLink(s));
+    return;
+  }
+  // Cited movies first (in the model's order), then the other matches by score.
+  const byId = new Map(s.results.map((r) => [r._id, r]));
+  const ordered = [
+    ...s.citedIds.map((id) => byId.get(id)).filter(Boolean),
+    ...s.results.filter((r) => !r.cited),
+  ];
+  box.replaceChildren(
+    s.answer ? h("p", { class: "summary-text" }, s.answer) : null,
+    h(
+      "p",
+      { class: "badges" },
+      s.model ? h("span", { class: "badge" }, s.model) : null,
+      h("span", { class: "badge" }, s.embedModel),
+      traceLink(s)
+    ),
+    h(
+      "ul",
+      { class: "search-hits" },
+      ordered.map((r) =>
+        h(
+          "li",
+          {},
+          h(
+            "button",
+            { type: "button", class: r.cited ? "movie selected" : "movie", onclick: openSearchHit(r._id) },
+            h("strong", {}, r.title),
+            r.year ? h("span", { class: "muted" }, ` (${r.year})`) : null,
+            r.cited ? h("span", { class: "badge fresh" }, "cited") : null,
+            h("span", { class: "muted small" }, ` score ${r.score.toFixed(2)}`),
+            r.description ? h("span", { class: "small hit-desc" }, r.description) : null
+          )
+        )
+      )
+    )
+  );
 }
 
 function renderMovies() {
@@ -785,6 +898,7 @@ async function init() {
   $("#filter-form").addEventListener("submit", handleFilter);
   $("#clear-filter").addEventListener("click", handleClearFilter);
   $("#new-movie-form").addEventListener("submit", handleCreateMovie);
+  $("#search-form").addEventListener("submit", handleSearch);
   $("#clear-log").addEventListener("click", () => {
     state.log = [];
     renderLog();

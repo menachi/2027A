@@ -71,6 +71,51 @@ const options: swaggerJsdoc.Options = {
             },
           ],
         },
+        MovieSearchResult: {
+          type: "object",
+          properties: {
+            query: { type: "string", example: "a heist inside people's dreams" },
+            answer: {
+              type: "string",
+              nullable: true,
+              description: "LLM answer grounded in the results; null with answer=false or when nothing matched",
+              example: "Inception (2010) fits best: a thief steals secrets by entering people's dreams.",
+            },
+            citedIds: {
+              type: "array",
+              items: { type: "string" },
+              description: "Ids of the movies the answer relies on, best first (a subset of results)",
+            },
+            results: {
+              type: "array",
+              description: "Nearest movies by vector similarity, best first",
+              items: {
+                type: "object",
+                properties: {
+                  _id: { type: "string" },
+                  title: { type: "string" },
+                  year: { type: "number" },
+                  director: { type: "string" },
+                  genre: { type: "string" },
+                  description: { type: "string" },
+                  score: { type: "number", description: "vectorSearchScore, 0..1", example: 0.78 },
+                  cited: { type: "boolean" },
+                },
+              },
+            },
+            model: { type: "string", nullable: true, example: "llama3.1:8b" },
+            embedModel: { type: "string", example: "nomic-embed-text" },
+            traceId: {
+              type: "string",
+              description: "Only when the server runs with SEARCH_TRACE=true: the OpenTelemetry/Langfuse trace id.",
+            },
+            traceUrl: {
+              type: "string",
+              description: "Only when tracing is on: link to this search's trace in the Langfuse UI.",
+              example: "http://localhost:3001/project/movie-reviews/traces/4bf92f3577b34da6a3ce929d0e0e4736",
+            },
+          },
+        },
         Credentials: {
           type: "object",
           required: ["email", "password"],

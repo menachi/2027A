@@ -22,9 +22,13 @@ jest.mock("../../src/models/reviewSummary.model", () => ({
   default: { deleteMany: jest.fn() },
 }));
 
+// Embedding runs fire-and-forget after create/update.
+jest.mock("../../src/services/movieEmbedding.service", () => ({ syncMovieEmbedding: jest.fn() }));
+
 import MovieModel from "../../src/models/movie.model";
 import ReviewModel from "../../src/models/review.model";
 import ReviewSummaryModel from "../../src/models/reviewSummary.model";
+import { syncMovieEmbedding } from "../../src/services/movieEmbedding.service";
 import {
   getAllMovies,
   getMovieById,
@@ -158,6 +162,7 @@ describe("createMovie", () => {
     });
     expect(res.status).toHaveBeenCalledWith(201);
     expect(res.json).toHaveBeenCalledWith(created);
+    expect(syncMovieEmbedding).toHaveBeenCalledWith(VALID_ID);
   });
 
   it("propagates model errors (Express 5 forwards them to the error handler)", async () => {
@@ -192,11 +197,19 @@ describe("updateMovie", () => {
       VALID_ID,
       {
         $set: { title: "New", year: 2020 },
-        $unset: { director: "", genre: "", description: "", plot: "", cast: "" },
+        $unset: {
+          embeddingHash: "",
+          director: "",
+          genre: "",
+          description: "",
+          plot: "",
+          cast: "",
+        },
       },
       { returnDocument: "after", runValidators: true }
     );
     expect(res.json).toHaveBeenCalledWith(updated);
+    expect(syncMovieEmbedding).toHaveBeenCalledWith(VALID_ID);
   });
 
   it("returns 404 when the movie does not exist", async () => {

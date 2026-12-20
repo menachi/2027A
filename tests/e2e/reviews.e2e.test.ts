@@ -7,6 +7,9 @@ import User from "../../src/models/user.model";
 import { connectTestDb, disconnectTestDb } from "./db";
 import { registerUser } from "./helpers";
 
+// Embedding runs fire-and-forget after create/update; it needs Ollama, so it is mocked here.
+jest.mock("../../src/services/movieEmbedding.service", () => ({ syncMovieEmbedding: jest.fn() }));
+
 const NONEXISTENT_ID = "64b7f0c2a1b2c3d4e5f60718";
 
 let alice: Awaited<ReturnType<typeof registerUser>>;
