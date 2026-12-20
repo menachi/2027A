@@ -71,6 +71,86 @@ const options: swaggerJsdoc.Options = {
             },
           ],
         },
+        TextSearchResult: {
+          type: "object",
+          description: "Like MovieSearchResult, but from the keyword (BM25) search only",
+          properties: {
+            mode: { type: "string", enum: ["text"] },
+            query: { type: "string", example: "Al Pacino" },
+            answer: { type: "string", nullable: true },
+            citedIds: { type: "array", items: { type: "string" } },
+            results: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  _id: { type: "string" },
+                  title: { type: "string" },
+                  year: { type: "number" },
+                  director: { type: "string" },
+                  genre: { type: "string" },
+                  description: { type: "string" },
+                  score: { type: "number", description: "BM25 searchScore (unbounded)", example: 9.04 },
+                  cited: { type: "boolean" },
+                },
+              },
+            },
+            model: { type: "string", nullable: true },
+            traceId: { type: "string" },
+            traceUrl: { type: "string" },
+          },
+        },
+        HybridSearchResult: {
+          type: "object",
+          description: "Like MovieSearchResult, plus where each result was found and the fusion settings",
+          properties: {
+            mode: { type: "string", enum: ["hybrid"] },
+            query: { type: "string", example: "Al Pacino and Robert De Niro face off" },
+            answer: { type: "string", nullable: true },
+            citedIds: { type: "array", items: { type: "string" } },
+            results: {
+              type: "array",
+              description: "Fused results, best first (Reciprocal Rank Fusion of the keyword and vector lists)",
+              items: {
+                type: "object",
+                properties: {
+                  _id: { type: "string" },
+                  title: { type: "string" },
+                  year: { type: "number" },
+                  director: { type: "string" },
+                  genre: { type: "string" },
+                  description: { type: "string" },
+                  score: { type: "number", description: "RRF score: Σ weight / (k + rank)", example: 0.0325 },
+                  cited: { type: "boolean" },
+                  vector: {
+                    type: "object",
+                    description: "Absent if the vector search didn't find it (or it scored under SEARCH_MIN_SCORE)",
+                    properties: { rank: { type: "integer" }, score: { type: "number", description: "0..1" } },
+                  },
+                  text: {
+                    type: "object",
+                    description: "Absent if the keyword search didn't find it",
+                    properties: { rank: { type: "integer" }, score: { type: "number", description: "BM25 searchScore" } },
+                  },
+                },
+              },
+            },
+            model: { type: "string", nullable: true },
+            embedModel: { type: "string" },
+            fusion: {
+              type: "object",
+              properties: {
+                method: { type: "string", enum: ["rrf"] },
+                k: { type: "integer", example: 60 },
+                weights: { type: "object", properties: { vector: { type: "number" }, text: { type: "number" } } },
+                candidatesPerList: { type: "integer", example: 20 },
+                minVectorScore: { type: "number", example: 0.76 },
+              },
+            },
+            traceId: { type: "string" },
+            traceUrl: { type: "string" },
+          },
+        },
         MovieSearchResult: {
           type: "object",
           properties: {

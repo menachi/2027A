@@ -447,3 +447,21 @@ button.link {
   overflow: hidden;
   margin-top: 2px;
 }
+
+/* Text and hybrid search: same layout as the RAG card, plus where each result came from */
+#hybrid-form .grow,
+#text-form .grow {
+  flex: 1 1 320px;
+}
+.search-hits .badge.source {
+  margin-left: 4px;
+  font-weight: normal;
+}
+.badge.source.vector {
+  background: #e7f5ff;
+  color: #1864ab;
+}
+.badge.source.text {
+  background: #fff4e6;
+  color: #d9480f;
+}

@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import config from "./config";
 import app from "./app";
+import { logMovieTextIndex } from "./search/textIndex";
 import { logMovieVectorIndex } from "./search/vectorIndex";
 import { shutdownTracing, startTracing } from "./tracing";
 
@@ -23,7 +24,7 @@ mongoose
   .then(() => {
     console.log(`Connected to MongoDB at ${MONGO_URI}`);
     // Non-fatal: creates the vector index if possible, or logs that search is unavailable.
-    void logMovieVectorIndex();
+    void logMovieVectorIndex().then(logMovieTextIndex);
     app.listen(port, () => {
       console.log(`Server listening on http://localhost:${port}`);
     });

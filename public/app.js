@@ -24,6 +24,10 @@ const state = {
   summarizing: null, // { movieId, startedAt } while a summary request is running
   search: null, // last /movies/search result
   searching: null, // { startedAt, answer } while a search request is running
+  text: null, // last /movies/search/text result
+  textSearching: null, // { startedAt, answer } while a text search request is running
+  hybrid: null, // last /movies/search/hybrid result
+  hybridSearching: null, // { startedAt, answer } while a hybrid search request is running
   log: [],
 };
 
@@ -186,6 +190,8 @@ function clearSession() {
   state.editingMovie = false;
   state.editingReviewId = null;
   state.search = null;
+  state.text = null;
+  state.hybrid = null;
   localStorage.removeItem(REFRESH_KEY);
   renderAll();
 }
@@ -426,6 +432,62 @@ function updateSearchTimer() {
   }
 }
 
+// ---------- text search (keyword / BM25 only) ----------
+
+const handleTextSearch = run(async (event) => {
+  const form = new FormData(event.target);
+  const q = String(form.get("q")).trim();
+  const answer = form.get("answer") === "on";
+  state.textSearching = { startedAt: Date.now(), answer };
+  renderTextSearch();
+  const timer = setInterval(updateTextTimer, 250);
+  try {
+    const params = new URLSearchParams({ q });
+    if (!answer) params.set("answer", "false");
+    state.text = await api("GET", `/movies/search/text?${params}`);
+  } finally {
+    clearInterval(timer);
+    state.textSearching = null;
+    renderTextSearch();
+  }
+});
+
+function updateTextTimer() {
+  const el = $("#text-timer");
+  if (el && state.textSearching) {
+    const seconds = ((Date.now() - state.textSearching.startedAt) / 1000).toFixed(0);
+    el.textContent = `${state.textSearching.answer ? "Searching and asking the local LLM" : "Searching"}… ${seconds}s`;
+  }
+}
+
+// ---------- hybrid search (keyword + vector, rank fusion) ----------
+
+const handleHybridSearch = run(async (event) => {
+  const form = new FormData(event.target);
+  const q = String(form.get("q")).trim();
+  const answer = form.get("answer") === "on";
+  state.hybridSearching = { startedAt: Date.now(), answer };
+  renderHybrid();
+  const timer = setInterval(updateHybridTimer, 250);
+  try {
+    const params = new URLSearchParams({ q });
+    if (!answer) params.set("answer", "false");
+    state.hybrid = await api("GET", `/movies/search/hybrid?${params}`);
+  } finally {
+    clearInterval(timer);
+    state.hybridSearching = null;
+    renderHybrid();
+  }
+});
+
+function updateHybridTimer() {
+  const el = $("#hybrid-timer");
+  if (el && state.hybridSearching) {
+    const seconds = ((Date.now() - state.hybridSearching.startedAt) / 1000).toFixed(0);
+    el.textContent = `${state.hybridSearching.answer ? "Searching and asking the local LLM" : "Searching"}… ${seconds}s`;
+  }
+}
+
 // A search hit may be hidden by the year filter: clear it so the movie can be selected.
 const openSearchHit = (id) =>
   run(async () => {
@@ -440,9 +502,14 @@ const openSearchHit = (id) =>
 
 // ---------- rendering ----------
 
+/** replaceChildren without the optional parts: DOM's replaceChildren turns null into the text "null". */
+const fill = (el, ...nodes) => el.replaceChildren(...nodes.filter((node) => node != null));
+
 function renderAll() {
   renderUser();
+  renderTextSearch();
   renderSearch();
+  renderHybrid();
   renderMovies();
   renderDetail();
   renderLog();
@@ -492,7 +559,7 @@ function renderSearch() {
     return;
   }
   if (s.results.length === 0) {
-    box.replaceChildren(h("p", { class: "muted" }, `No movie matches “${s.query}”.`), traceLink(s));
+    fill(box, h("p", { class: "muted" }, `No movie matches “${s.query}”.`), traceLink(s));
     return;
   }
   // Cited movies first (in the model's order), then the other matches by score.
@@ -501,7 +568,8 @@ function renderSearch() {
     ...s.citedIds.map((id) => byId.get(id)).filter(Boolean),
     ...s.results.filter((r) => !r.cited),
   ];
-  box.replaceChildren(
+  fill(
+    box,
     s.answer ? h("p", { class: "summary-text" }, s.answer) : null,
     h(
       "p",
@@ -524,6 +592,136 @@ function renderSearch() {
             r.year ? h("span", { class: "muted" }, ` (${r.year})`) : null,
             r.cited ? h("span", { class: "badge fresh" }, "cited") : null,
             h("span", { class: "muted small" }, ` score ${r.score.toFixed(2)}`),
+            r.description ? h("span", { class: "small hit-desc" }, r.description) : null
+          )
+        )
+      )
+    )
+  );
+}
+
+function renderTextSearch() {
+  const box = $("#text-result");
+  $("#text-form").querySelector("button").disabled = !state.user || state.textSearching !== null;
+  if (!state.user) {
+    box.replaceChildren(h("p", { class: "muted" }, "Log in to try the keyword search."));
+    return;
+  }
+  if (state.textSearching) {
+    box.replaceChildren(
+      h("p", { class: "loading" }, h("span", { class: "spinner" }), h("span", { id: "text-timer" }, "Searching… 0s"))
+    );
+    return;
+  }
+  const s = state.text;
+  if (!s) {
+    box.replaceChildren();
+    return;
+  }
+  if (s.results.length === 0) {
+    fill(box, h("p", { class: "muted" }, `No movie contains the words of “${s.query}”.`), traceLink(s));
+    return;
+  }
+  // Cited movies first (in the model's order), then the other matches by BM25 score.
+  const byId = new Map(s.results.map((r) => [r._id, r]));
+  const ordered = [
+    ...s.citedIds.map((id) => byId.get(id)).filter(Boolean),
+    ...s.results.filter((r) => !r.cited),
+  ];
+  fill(
+    box,
+    s.answer ? h("p", { class: "summary-text" }, s.answer) : null,
+    h(
+      "p",
+      { class: "badges" },
+      s.model ? h("span", { class: "badge" }, s.model) : null,
+      h("span", { class: "badge" }, "BM25 (Atlas Search)"),
+      traceLink(s)
+    ),
+    h(
+      "ul",
+      { class: "search-hits" },
+      ordered.map((r) =>
+        h(
+          "li",
+          {},
+          h(
+            "button",
+            { type: "button", class: r.cited ? "movie selected" : "movie", onclick: openSearchHit(r._id) },
+            h("strong", {}, r.title),
+            r.year ? h("span", { class: "muted" }, ` (${r.year})`) : null,
+            r.cited ? h("span", { class: "badge fresh" }, "cited") : null,
+            h("span", { class: "badge source text" }, `bm25 ${r.score.toFixed(1)}`),
+            r.description ? h("span", { class: "small hit-desc" }, r.description) : null
+          )
+        )
+      )
+    )
+  );
+}
+
+/** Where a fused result came from: "vector #2 · 0.81", "text #1 · 9.1" (absent list → not shown). */
+function sourceBadges(r) {
+  return [
+    r.vector ? h("span", { class: "badge source vector" }, `vector #${r.vector.rank} · ${r.vector.score.toFixed(2)}`) : null,
+    r.text ? h("span", { class: "badge source text" }, `text #${r.text.rank} · ${r.text.score.toFixed(1)}`) : null,
+  ];
+}
+
+function renderHybrid() {
+  const box = $("#hybrid-result");
+  $("#hybrid-form").querySelector("button").disabled = !state.user || state.hybridSearching !== null;
+  if (!state.user) {
+    box.replaceChildren(h("p", { class: "muted" }, "Log in to try the hybrid search."));
+    return;
+  }
+  if (state.hybridSearching) {
+    box.replaceChildren(
+      h("p", { class: "loading" }, h("span", { class: "spinner" }), h("span", { id: "hybrid-timer" }, "Searching… 0s"))
+    );
+    return;
+  }
+  const s = state.hybrid;
+  if (!s) {
+    box.replaceChildren();
+    return;
+  }
+  if (s.results.length === 0) {
+    fill(box, h("p", { class: "muted" }, `No movie matches “${s.query}”.`), traceLink(s));
+    return;
+  }
+  // Cited movies first (in the model's order), then the other results in fused order.
+  const byId = new Map(s.results.map((r) => [r._id, r]));
+  const ordered = [
+    ...s.citedIds.map((id) => byId.get(id)).filter(Boolean),
+    ...s.results.filter((r) => !r.cited),
+  ];
+  fill(
+    box,
+    s.answer ? h("p", { class: "summary-text" }, s.answer) : null,
+    h(
+      "p",
+      { class: "badges" },
+      s.model ? h("span", { class: "badge" }, s.model) : null,
+      h("span", { class: "badge" }, s.embedModel),
+      h("span", { class: "badge" }, `RRF k=${s.fusion.k}`),
+      traceLink(s)
+    ),
+    h(
+      "ul",
+      { class: "search-hits" },
+      ordered.map((r) =>
+        h(
+          "li",
+          {},
+          h(
+            "button",
+            { type: "button", class: r.cited ? "movie selected" : "movie", onclick: openSearchHit(r._id) },
+            h("strong", {}, r.title),
+            r.year ? h("span", { class: "muted" }, ` (${r.year})`) : null,
+            r.cited ? h("span", { class: "badge fresh" }, "cited") : null,
+            h("span", { class: "muted small" }, ` rrf ${r.score.toFixed(4)} `),
+            ...sourceBadges(r),
             r.description ? h("span", { class: "small hit-desc" }, r.description) : null
           )
         )
@@ -898,7 +1096,9 @@ async function init() {
   $("#filter-form").addEventListener("submit", handleFilter);
   $("#clear-filter").addEventListener("click", handleClearFilter);
   $("#new-movie-form").addEventListener("submit", handleCreateMovie);
+  $("#text-form").addEventListener("submit", handleTextSearch);
   $("#search-form").addEventListener("submit", handleSearch);
+  $("#hybrid-form").addEventListener("submit", handleHybridSearch);
   $("#clear-log").addEventListener("click", () => {
     state.log = [];
     renderLog();

@@ -232,3 +232,19 @@ Authorization: Bearer {{login.response.body.accessToken}}
 ### Search without q (expect 400)
 GET http://localhost:3000/movies/search
 Authorization: Bearer {{login.response.body.accessToken}}
+
+### ---------- Hybrid movie search (keyword + vector, rank fusion; same params as the RAG search) ----------
+
+### Names: the keyword side finds the actors, the vector side the theme
+GET http://localhost:3000/movies/search/hybrid?q=Al Pacino and Robert De Niro face off
+Authorization: Bearer {{login.response.body.accessToken}}
+
+### Retrieval only: compare each result's vector/text ranks with the RAG search above
+GET http://localhost:3000/movies/search/hybrid?q=an obsessive detective hunts a crew of bank robbers in Los Angeles&answer=false
+Authorization: Bearer {{login.response.body.accessToken}}
+
+### ---------- Text (keyword / BM25) movie search (same params; no embeddings) ----------
+
+### Names: exact words, so "Al" also matches other characters called Al
+GET http://localhost:3000/movies/search/text?q=Al Pacino&answer=false
+Authorization: Bearer {{login.response.body.accessToken}}

@@ -35,6 +35,27 @@
         </form>
       </section>
 
+      <section id="text-panel" class="card">
+        <h2>🔤 Text search</h2>
+        <p class="muted small">
+          Keyword search only (BM25, no embeddings): finds the exact words (after stemming) in titles, names and
+          plots, then the same LLM answer. Great for names, weak for meanings.
+        </p>
+        <form id="text-form" class="row">
+          <input
+            name="q"
+            class="grow"
+            placeholder="e.g. Al Pacino, or bank robbers in Los Angeles"
+            minlength="2"
+            maxlength="300"
+            required
+          />
+          <label class="small"><input name="answer" type="checkbox" checked /> AI answer</label>
+          <button type="submit">Search</button>
+        </form>
+        <div id="text-result"></div>
+      </section>
+
       <section id="search-panel" class="card">
         <h2>🔎 RAG search</h2>
         <form id="search-form" class="row">
@@ -50,6 +71,27 @@
           <button type="submit">Search</button>
         </form>
         <div id="search-result"></div>
+      </section>
+
+      <section id="hybrid-panel" class="card">
+        <h2>🔀 Hybrid search</h2>
+        <p class="muted small">
+          Keyword search (BM25) + vector search, merged with Reciprocal Rank Fusion, then the same LLM answer.
+          Each result shows its rank in each list. Try a name: “Al Pacino and Robert De Niro”.
+        </p>
+        <form id="hybrid-form" class="row">
+          <input
+            name="q"
+            class="grow"
+            placeholder="e.g. Al Pacino and Robert De Niro face off, or a detective hunts bank robbers in Los Angeles"
+            minlength="2"
+            maxlength="300"
+            required
+          />
+          <label class="small"><input name="answer" type="checkbox" checked /> AI answer</label>
+          <button type="submit">Search</button>
+        </form>
+        <div id="hybrid-result"></div>
       </section>
 
       <div class="layout">
