@@ -18,6 +18,8 @@ not in these files: check the pytest output for those.
 
 Below the table, "Search comparison" averages each search metric per search (rag / text / hybrid,
 from the test name, see test_movie_search.py) for every run: the Retrieval rank average is the MRR.
+"Tonight comparison" does the same per strategy (workflow / react / plan, test_tonight_agent.py), with
+pass@k (a request where at least one of its runs passed everything) and pass^k (all its runs did).
 """
 
 import argparse
@@ -76,6 +78,34 @@ def search_averages(runs, case_filter=""):
             for key, cells in sorted(sums.items(), key=lambda kv: (kv[0][0], order[kv[0][1]]))}
 
 
+STRATEGIES = ("workflow", "react", "plan")
+
+
+def tonight_averages(runs, case_filter=""):
+    """[(row name, {run_index: text})] for the recommender's cases, tonight/<strategy>/<case>/run<n>."""
+    scores, requests = {}, {}
+    for i, (_, data) in enumerate(runs):
+        for case in data.get("testCases", []):
+            parts = case.get("name", "?").split("/")
+            if parts[0] != "tonight" or case_filter.lower() not in case["name"].lower():
+                continue
+            strategy, request, attempt = parts[1:4]
+            for metric in case.get("metricsData", []):
+                if metric.get("score") is not None:
+                    scores.setdefault((metric.get("name", "?"), strategy), {}).setdefault(i, []).append(metric["score"])
+            if attempt.startswith("run"):
+                requests.setdefault(strategy, {}).setdefault(i, {}).setdefault(request, []).append(bool(case.get("success")))
+    rows = []
+    for name, reach in (("pass@k", any), ("pass^k", all)):
+        for strategy in STRATEGIES:
+            cells = {i: f"{sum(reach(v) for v in by.values())}/{len(by)}" for i, by in requests.get(strategy, {}).items()}
+            if cells:
+                rows.append((f"{strategy:<8}  {name}", cells))
+    for (metric, strategy), cells in sorted(scores.items(), key=lambda kv: (kv[0][0], STRATEGIES.index(kv[0][1]))):
+        rows.append((f"{strategy:<8}  {metric}", {i: f"{sum(v) / len(v):.2f} ({len(v)})" for i, v in cells.items()}))
+    return rows
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--last", type=int, default=5, help="number of most recent runs to show (default 5)")
@@ -124,6 +154,13 @@ def main():
         print("Search comparison: average score (cases) per search; the Retrieval rank average is the MRR")
         for (metric, mode), cells in averages.items():
             print(line(f"{mode:<6}  {metric}", [cells.get(i, "-") for i in range(len(runs))]))
+
+    tonight = tonight_averages(runs, args.case)
+    if tonight:
+        print("-" * len(line("", labels)))
+        print("Tonight comparison: requests passed per strategy (once / every time), then average score (cases)")
+        for name, cells in tonight:
+            print(line(name, [cells.get(i, "-") for i in range(len(runs))]))
 
     print("-" * len(line("", labels)))
     print(line("cases passed / failed", [f"{d.get('testPassed', 0)}/{d.get('testFailed', 0)}" for _, d in runs]))

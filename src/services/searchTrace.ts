@@ -5,7 +5,7 @@
 import type { LangfuseGenerationAttributes, LangfuseSpan } from "@langfuse/tracing";
 import { startActiveObservation } from "@langfuse/tracing";
 import type { PipelineStage } from "mongoose";
-import type { LlmExchange } from "../llm/ollama.client";
+import type { LlmExchange, LlmStats, ToolChatExchange } from "../llm/ollama.client";
 
 export const round = (n: number) => Math.round(n * 1000) / 1000;
 
@@ -37,7 +37,7 @@ export const errorMessage = (err: unknown) => (err instanceof Error ? err.messag
  */
 export const traced = <T>(
   name: string,
-  asType: "span" | "embedding" | "retriever" | "generation",
+  asType: "span" | "embedding" | "retriever" | "generation" | "agent" | "chain" | "tool" | "guardrail",
   fn: (observation: LangfuseSpan) => Promise<T>
 ): Promise<T> =>
   startActiveObservation(
@@ -54,8 +54,22 @@ export const traced = <T>(
     { asType } as { asType: "span" }
   );
 
-
 const NS_PER_MS = 1_000_000;
+
+const usageOf = (stats: LlmStats) => ({
+  ...(stats.prompt_eval_count !== undefined ? { input: stats.prompt_eval_count } : {}),
+  ...(stats.eval_count !== undefined ? { output: stats.eval_count } : {}),
+});
+
+const timingsOf = (stats: LlmStats) => {
+  const ms = (ns?: number) => (ns === undefined ? undefined : Math.round(ns / NS_PER_MS));
+  return {
+    totalMs: ms(stats.total_duration),
+    loadMs: ms(stats.load_duration),
+    promptEvalMs: ms(stats.prompt_eval_duration),
+    evalMs: ms(stats.eval_duration),
+  };
+};
 
 /** What Langfuse shows for the LLM call: the messages as sent, the raw reply, tokens, timings. */
 export const generationAttributes = ({ request, content, stats }: LlmExchange): LangfuseGenerationAttributes => {
@@ -65,22 +79,22 @@ export const generationAttributes = ({ request, content, stats }: LlmExchange): 
   } catch {
     // Invalid JSON: the raw content below shows what came back.
   }
-  const usageDetails: Record<string, number> = {};
-  if (stats.prompt_eval_count !== undefined) usageDetails.input = stats.prompt_eval_count;
-  if (stats.eval_count !== undefined) usageDetails.output = stats.eval_count;
-  const ms = (ns?: number) => (ns === undefined ? undefined : Math.round(ns / NS_PER_MS));
   return {
     model: request.model,
     modelParameters: request.options,
     input: request.messages,
     output: { content, parsed },
-    usageDetails,
-    metadata: {
-      schema: request.format,
-      totalMs: ms(stats.total_duration),
-      loadMs: ms(stats.load_duration),
-      promptEvalMs: ms(stats.prompt_eval_duration),
-      evalMs: ms(stats.eval_duration),
-    },
+    usageDetails: usageOf(stats),
+    metadata: { schema: request.format, ...timingsOf(stats) },
   };
 };
+
+/** The same for a chat turn with tools (the ReAct loop): the tools offered and the calls asked for. */
+export const chatAttributes = ({ request, content, toolCalls, stats }: ToolChatExchange): LangfuseGenerationAttributes => ({
+  model: request.model,
+  modelParameters: request.options,
+  input: { messages: request.messages, tools: request.tools },
+  output: { role: "assistant", content, ...(toolCalls.length ? { tool_calls: toolCalls } : {}) },
+  usageDetails: usageOf(stats),
+  metadata: timingsOf(stats),
+});

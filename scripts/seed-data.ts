@@ -20,6 +20,8 @@ export const SEED_USERS = [
   { email: "dave@example.com", displayName: "Dave" },
   { email: "erin@example.com", displayName: "Erin" },
   { email: "frank@example.com", displayName: "Frank" },
+  // Has a viewing diary instead of reviews (SEED_DIARIES): the demo user of the "Tonight" agent.
+  { email: "dana@example.com", displayName: "Dana" },
 ];
 
 export interface SeedReview {
@@ -635,3 +637,30 @@ Marty's plan is for George to rescue Lorraine from Marty's staged advances at th
 
 /** All seed movies: the core 12 plus the extended catalog (scripts/seed-catalog/). */
 export const SEED_MOVIES: SeedMovie[] = [...CORE_MOVIES, ...CATALOG_MOVIES];
+
+export interface SeedDiaryEntry {
+  title: string;
+  year: number;
+  rating?: number;
+  note?: string;
+  daysAgo: number;
+}
+
+// Viewing diaries (watch history), by user. Dana likes clever, light sci-fi and comedies, and not
+// horror or war movies.
+export const SEED_DIARIES: Record<string, SeedDiaryEntry[]> = {
+  "dana@example.com": [
+    { title: "Knives Out", year: 2019, rating: 5, note: "Clever and funny, I kept guessing.", daysAgo: 4 },
+    { title: "Inception", year: 2010, rating: 5, note: "Loved the idea, but it is a bit heavy for a weeknight.", daysAgo: 11 },
+    { title: "The Exorcist", year: 1973, rating: 1, note: "Horror is really not for me.", daysAgo: 19 },
+    { title: "The Grand Budapest Hotel", year: 2014, rating: 4, note: "Charming and quick.", daysAgo: 27 },
+    { title: "Spider-Man: Into the Spider-Verse", year: 2018, rating: 5, note: "Funny, warm and beautiful to look at.", daysAgo: 40 },
+    { title: "The Martian", year: 2015, rating: 4, note: "Smart, and it still jokes.", daysAgo: 55 },
+    { title: "Groundhog Day", year: 1993, rating: 5, note: "I can watch time loops forever.", daysAgo: 70 },
+    { title: "Saving Private Ryan", year: 1998, rating: 2, note: "Well made, but far too brutal for me.", daysAgo: 88 },
+    { title: "Back to the Future", year: 1985, rating: 5, note: "Perfect fun.", daysAgo: 101 },
+    { title: "The Shining", year: 1980, rating: 2, daysAgo: 120 },
+    { title: "Interstellar", year: 2014, rating: 4, note: "Great, a little long.", daysAgo: 150 },
+    { title: "The Matrix", year: 1999, daysAgo: 200 },
+  ],
+};

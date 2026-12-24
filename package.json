@@ -25,6 +25,7 @@
     "eval:setup": "python3 -m venv evals/.venv && evals/.venv/bin/pip install -r evals/requirements.txt",
     "eval": "evals/.venv/bin/deepeval test run evals; status=$?; evals/.venv/bin/python evals/report.py --no-open; exit $status",
     "eval:search": "evals/.venv/bin/deepeval test run evals/test_movie_search.py; status=$?; evals/.venv/bin/python evals/report.py --no-open; exit $status",
+    "eval:agent": "evals/.venv/bin/deepeval test run evals/test_tonight_agent.py; status=$?; evals/.venv/bin/python evals/report.py --no-open; exit $status",
     "eval:view": "evals/.venv/bin/python evals/report.py",
     "eval:view:cli": "evals/.venv/bin/python evals/view_run.py",
     "eval:compare": "evals/.venv/bin/python evals/compare_runs.py"

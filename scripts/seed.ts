@@ -19,9 +19,10 @@ import config from "../src/config";
 import Movie, { type IMovie } from "../src/models/movie.model";
 import Review from "../src/models/review.model";
 import User from "../src/models/user.model";
+import WatchEntry from "../src/models/watchEntry.model";
 import { hashPassword } from "../src/utils/password";
 import { BULK_MOVIE_TITLE, BULK_TOTAL_REVIEWS, generateBulkReviews } from "./seed-bulk";
-import { SEED_MOVIES, SEED_PASSWORD, SEED_USERS } from "./seed-data";
+import { SEED_DIARIES, SEED_MOVIES, SEED_PASSWORD, SEED_USERS } from "./seed-data";
 
 const MONGO_URI = config.mongoUri;
 
@@ -34,7 +35,7 @@ const isEmpty = (value: unknown) => value == null || value === "" || (Array.isAr
 const main = async () => {
   await mongoose.connect(MONGO_URI);
   await mongoose.connection.syncIndexes();
-  const stats = { usersCreated: 0, moviesCreated: 0, moviesUpdated: 0, reviewsCreated: 0 };
+  const stats = { usersCreated: 0, moviesCreated: 0, moviesUpdated: 0, reviewsCreated: 0, diaryEntriesCreated: 0 };
 
   const userIds = new Map<string, mongoose.Types.ObjectId>();
   for (const { email, displayName } of SEED_USERS) {
@@ -74,6 +75,17 @@ const main = async () => {
         await Review.create({ movie: movie._id, author, rating, text });
         stats.reviewsCreated++;
       }
+    }
+  }
+
+  for (const [email, entries] of Object.entries(SEED_DIARIES)) {
+    const user = userIds.get(email)!;
+    for (const { title, year, daysAgo, ...entry } of entries) {
+      const movie = await Movie.findOne({ title, year });
+      // One entry per user per movie: keep an existing one as it is.
+      if (!movie || (await WatchEntry.exists({ user, movie: movie._id }))) continue;
+      await WatchEntry.create({ user, movie: movie._id, watchedAt: new Date(Date.now() - daysAgo * 24 * 60 * 60_000), ...entry });
+      stats.diaryEntriesCreated++;
     }
   }
 

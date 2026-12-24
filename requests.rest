@@ -248,3 +248,67 @@ Authorization: Bearer {{login.response.body.accessToken}}
 ### Names: exact words, so "Al" also matches other characters called Al
 GET http://localhost:3000/movies/search/text?q=Al Pacino&answer=false
 Authorization: Bearer {{login.response.body.accessToken}}
+
+### ---------- Viewing diary (private; run "Login" and "Create a movie" first) ----------
+
+### Mark a movie as watched (or replace the entry); rating and note are optional
+PUT http://localhost:3000/watch-history/{{createMovie.response.body._id}}
+Authorization: Bearer {{login.response.body.accessToken}}
+Content-Type: application/json
+
+{
+  "rating": 5,
+  "note": "Clever and funny."
+}
+
+### My diary and taste profile
+GET http://localhost:3000/watch-history
+Authorization: Bearer {{login.response.body.accessToken}}
+
+### Remove it from the diary
+DELETE http://localhost:3000/watch-history/{{createMovie.response.body._id}}
+Authorization: Bearer {{login.response.body.accessToken}}
+
+### ---------- "What should I watch tonight?" (needs Ollama with qwen2.5 + MongoDB with mongot) ----------
+
+### The toolbox, and who decides the next step in each strategy
+GET http://localhost:3000/agent/tools
+
+### 1. Workflow (no agent)
+POST http://localhost:3000/agent/tonight
+Authorization: Bearer {{login.response.body.accessToken}}
+Content-Type: application/json
+
+{
+  "request": "Like Inception, but lighter, recent, and new to me.",
+  "strategy": "workflow"
+}
+
+### 2. ReAct agent
+# @name tonight
+POST http://localhost:3000/agent/tonight
+Authorization: Bearer {{login.response.body.accessToken}}
+Content-Type: application/json
+
+{
+  "request": "Like Inception, but lighter, recent, and new to me.",
+  "strategy": "react"
+}
+
+### 3. Plan-and-Execute agent
+POST http://localhost:3000/agent/tonight
+Authorization: Bearer {{login.response.body.accessToken}}
+Content-Type: application/json
+
+{
+  "request": "Like Inception, but lighter, recent, and new to me.",
+  "strategy": "plan"
+}
+
+### My past runs, and one run with its whole trajectory
+GET http://localhost:3000/agent/runs
+Authorization: Bearer {{login.response.body.accessToken}}
+
+###
+GET http://localhost:3000/agent/runs/{{tonight.response.body.id}}
+Authorization: Bearer {{login.response.body.accessToken}}

@@ -296,6 +296,157 @@ const options: swaggerJsdoc.Options = {
             generatedAt: { type: "string", format: "date-time", nullable: true },
           },
         },
+        WatchEntryInput: {
+          type: "object",
+          properties: {
+            rating: { type: "integer", minimum: 1, maximum: 5, nullable: true, description: "How much I liked it (optional)", example: 5 },
+            note: { type: "string", maxLength: 500, nullable: true, description: "Private note", example: "Loved the time-loop idea" },
+            watchedAt: { type: "string", format: "date-time" },
+          },
+        },
+        WatchHistoryItem: {
+          type: "object",
+          properties: {
+            movie: {
+              type: "object",
+              properties: {
+                _id: { type: "string" },
+                title: { type: "string", example: "Inception" },
+                year: { type: "number", example: 2010 },
+                director: { type: "string" },
+                genre: { type: "string", example: "Sci-Fi" },
+              },
+            },
+            watchedAt: { type: "string", format: "date-time" },
+            rating: { type: "integer", nullable: true },
+            opinion: { type: "string", enum: ["liked", "neutral", "disliked", "unrated"] },
+            note: { type: "string", nullable: true },
+            source: { type: "string", enum: ["diary", "review"], description: "review: known only from a review the user wrote" },
+          },
+        },
+        TasteGroup: {
+          type: "object",
+          properties: { name: { type: "string" }, watched: { type: "integer" }, averageRating: { type: "number", nullable: true } },
+        },
+        WatchHistory: {
+          type: "object",
+          properties: {
+            items: { type: "array", items: { $ref: "#/components/schemas/WatchHistoryItem" } },
+            total: { type: "integer" },
+            taste: {
+              type: "object",
+              properties: {
+                watched: { type: "integer" },
+                rated: { type: "integer" },
+                averageRating: { type: "number", nullable: true },
+                likedGenres: { type: "array", items: { $ref: "#/components/schemas/TasteGroup" } },
+                dislikedGenres: { type: "array", items: { $ref: "#/components/schemas/TasteGroup" } },
+                likedDirectors: { type: "array", items: { $ref: "#/components/schemas/TasteGroup" } },
+                likedMovies: { type: "array", items: { type: "string" } },
+                dislikedMovies: { type: "array", items: { type: "string" } },
+              },
+            },
+          },
+        },
+        AgentToolbox: {
+          type: "object",
+          properties: {
+            model: { type: "string", example: "qwen2.5" },
+            limits: {
+              type: "object",
+              properties: { maxSteps: { type: "integer" }, maxTokens: { type: "integer" }, timeLimitMs: { type: "integer" } },
+            },
+            tools: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  name: { type: "string", example: "search_movies" },
+                  access: { type: "string", enum: ["read"] },
+                  description: { type: "string", description: "Exactly what the model reads" },
+                  builtOn: { type: "string" },
+                  parameters: { type: "object" },
+                },
+              },
+            },
+            strategies: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  id: { type: "string", enum: ["workflow", "react", "plan"] },
+                  name: { type: "string" },
+                  whoDecides: { type: "string" },
+                  description: { type: "string" },
+                },
+              },
+            },
+          },
+        },
+        TonightResult: {
+          type: "object",
+          properties: {
+            id: { type: "string" },
+            strategy: { type: "string", enum: ["workflow", "react", "plan"] },
+            request: { type: "string" },
+            outcome: { type: "string", enum: ["recommendations", "question", "none"] },
+            message: { type: "string" },
+            picks: {
+              type: "array",
+              maxItems: 3,
+              items: {
+                type: "object",
+                properties: {
+                  _id: { type: "string" },
+                  title: { type: "string" },
+                  year: { type: "number" },
+                  genre: { type: "string" },
+                  averageRating: { type: "number", nullable: true },
+                  reason: { type: "string" },
+                  requestFit: { type: "integer", minimum: 1, maximum: 5 },
+                  tasteFit: { type: "integer", minimum: 1, maximum: 5 },
+                },
+              },
+            },
+            question: { type: "string", nullable: true },
+            steps: {
+              type: "array",
+              description: "The trajectory, in order",
+              items: {
+                type: "object",
+                properties: {
+                  index: { type: "integer" },
+                  kind: { type: "string", enum: ["llm", "tool", "guard"] },
+                  name: { type: "string" },
+                  decidedBy: { type: "string", enum: ["code", "model", "plan"] },
+                  reason: { type: "string" },
+                  args: { type: "object" },
+                  summary: { type: "string" },
+                  output: {},
+                  error: { type: "string" },
+                  ms: { type: "integer" },
+                  tokens: { type: "object", properties: { input: { type: "integer" }, output: { type: "integer" } } },
+                },
+              },
+            },
+            stopReason: { type: "string", enum: ["completed", "step_limit", "repetition", "token_limit", "time_limit"] },
+            usage: {
+              type: "object",
+              properties: {
+                llmCalls: { type: "integer" },
+                toolCalls: { type: "integer" },
+                toolCounts: { type: "object", additionalProperties: { type: "integer" } },
+                inputTokens: { type: "integer" },
+                outputTokens: { type: "integer" },
+                ms: { type: "integer" },
+              },
+            },
+            model: { type: "string" },
+            createdAt: { type: "string", format: "date-time" },
+            traceId: { type: "string" },
+            traceUrl: { type: "string", description: "Only when tracing is on" },
+          },
+        },
         RefreshTokenBody: {
           type: "object",
           required: ["refreshToken"],

@@ -28,6 +28,12 @@ const state = {
   textSearching: null, // { startedAt, answer } while a text search request is running
   hybrid: null, // last /movies/search/hybrid result
   hybridSearching: null, // { startedAt, answer } while a hybrid search request is running
+  diary: null, // GET /watch-history: { items, total, taste }
+  diaryExpanded: false,
+  toolbox: null, // GET /agent/tools
+  tonight: {}, // strategy -> its last result for the current request
+  tonightRunning: null, // { startedAt, strategy } while a recommendation is running
+  tonightErrors: {}, // strategy -> error message
   log: [],
 };
 
@@ -192,6 +198,9 @@ function clearSession() {
   state.search = null;
   state.text = null;
   state.hybrid = null;
+  state.diary = null;
+  state.tonight = {};
+  state.tonightErrors = {};
   localStorage.removeItem(REFRESH_KEY);
   renderAll();
 }
@@ -209,6 +218,7 @@ const handleAuth = run(async (event) => {
   form.reset();
   toast(action === "register" ? "Registered and logged in." : "Logged in.", "success");
   renderAll();
+  await loadDiary();
 });
 
 const handleLogout = run(async () => {
@@ -369,6 +379,84 @@ const handleDeleteReview = (reviewId) =>
     await afterReviewChange("Review deleted.");
   });
 
+// ---------- diary (watch history) ----------
+
+async function loadDiary() {
+  if (!state.user) return;
+  state.diary = await api("GET", "/watch-history");
+  renderDiary();
+  renderMyWatch();
+}
+
+const diaryItem = (movieId) => state.diary?.items.find((i) => i.movie._id === movieId) || null;
+
+const handleSaveWatch = run(async (event) => {
+  const fields = Object.fromEntries(new FormData(event.target));
+  const movie = selectedMovie();
+  const body = {};
+  if (fields.rating) body.rating = Number(fields.rating);
+  if (fields.note.trim()) body.note = fields.note.trim();
+  // Noon, so the calendar day stays the same in every time zone nearby.
+  if (fields.watchedAt) body.watchedAt = new Date(`${fields.watchedAt}T12:00:00`).toISOString();
+  await api("PUT", `/watch-history/${movie._id}`, body);
+  toast(`"${movie.title}" is in your diary.`, "success");
+  await loadDiary();
+});
+
+const handleRemoveWatch = (movieId) =>
+  run(async () => {
+    await api("DELETE", `/watch-history/${movieId}`);
+    toast("Removed from your diary.", "success");
+    await loadDiary();
+  });
+
+// ---------- tonight (workflow / ReAct / plan) ----------
+
+const STRATEGY_ORDER = ["workflow", "react", "plan"];
+
+async function loadToolbox() {
+  state.toolbox = await api("GET", "/agent/tools");
+  renderToolbox();
+}
+
+const handleTonight = run(async (event) => {
+  const form = new FormData(event.target);
+  const request = String(form.get("request")).trim();
+  const choice = form.get("strategy");
+  // A new request starts a new comparison; the same request adds to it.
+  if (Object.values(state.tonight).some((r) => r.request !== request)) state.tonight = {};
+  state.tonightErrors = {};
+  const timer = setInterval(updateTonightTimer, 250);
+  try {
+    // One after the other: they share one local model.
+    for (const strategy of choice === "all" ? STRATEGY_ORDER : [choice]) {
+      delete state.tonight[strategy];
+      state.tonightRunning = { startedAt: Date.now(), strategy };
+      renderTonight();
+      try {
+        state.tonight[strategy] = await api("POST", "/agent/tonight", { request, strategy });
+      } catch (err) {
+        if (!(err instanceof ApiError)) throw err;
+        state.tonightErrors[strategy] = err.message;
+      }
+    }
+  } finally {
+    clearInterval(timer);
+    state.tonightRunning = null;
+    renderTonight();
+  }
+});
+
+const strategyName = (id) => state.toolbox?.strategies.find((s) => s.id === id)?.name || id;
+
+function updateTonightTimer() {
+  const el = $("#tonight-timer");
+  if (el && state.tonightRunning) {
+    const seconds = ((Date.now() - state.tonightRunning.startedAt) / 1000).toFixed(0);
+    el.textContent = `${strategyName(state.tonightRunning.strategy)} is working… ${seconds}s`;
+  }
+}
+
 // ---------- summary ----------
 
 const handleSummarize = (refresh) =>
@@ -507,6 +595,8 @@ const fill = (el, ...nodes) => el.replaceChildren(...nodes.filter((node) => node
 
 function renderAll() {
   renderUser();
+  renderTonight();
+  renderDiary();
   renderTextSearch();
   renderSearch();
   renderHybrid();
@@ -528,6 +618,250 @@ function renderUser() {
   $("#auth-panel").hidden = Boolean(user);
   $("#new-movie-form").hidden = !user;
   $("#login-hint").hidden = Boolean(user);
+}
+
+const opinionBadge = (item) =>
+  h("span", { class: `badge opinion-${item.opinion}` }, item.rating === null ? "not rated" : stars(item.rating));
+
+function renderDiary() {
+  const box = $("#diary-body");
+  if (!state.user) {
+    box.replaceChildren(h("p", { class: "muted" }, "Log in to keep a private diary of the movies you watched."));
+    return;
+  }
+  if (!state.diary) {
+    box.replaceChildren(h("p", { class: "muted" }, "Loading…"));
+    return;
+  }
+  const { items, taste } = state.diary;
+  if (items.length === 0) {
+    box.replaceChildren(h("p", { class: "muted" }, "Nothing here yet. Pick a movie from the list below and mark it as watched."));
+    return;
+  }
+  const chips = (label, groups, cls) =>
+    groups.length
+      ? h("p", { class: "badges" }, h("span", { class: "muted small" }, label), groups.map((g) =>
+          h("span", { class: `badge ${cls}` }, `${g.name} ${g.averageRating} · ${g.watched}`)))
+      : null;
+  const shown = state.diaryExpanded ? items : items.slice(0, 5);
+  fill(
+    box,
+    h("p", { class: "stats" }, `${taste.watched} watched · ${taste.rated} rated`, taste.averageRating ? ` · ${taste.averageRating} average` : ""),
+    chips("You like", taste.likedGenres.slice(0, 6), "opinion-liked"),
+    chips("Not for you", taste.dislikedGenres.slice(0, 6), "opinion-disliked"),
+    h(
+      "ul",
+      { class: "diary-list" },
+      shown.map((item) =>
+        h(
+          "li",
+          {},
+          h("span", { class: "muted small diary-date" }, new Date(item.watchedAt).toLocaleDateString()),
+          h("button", { type: "button", class: "link", onclick: openSearchHit(item.movie._id) }, item.movie.title),
+          opinionBadge(item),
+          item.source === "review" ? h("span", { class: "badge" }, "from your review") : null,
+          item.note ? h("span", { class: "small diary-note" }, item.note) : null
+        )
+      )
+    ),
+    items.length > 5
+      ? h(
+          "button",
+          {
+            type: "button",
+            class: "link",
+            onclick: () => {
+              state.diaryExpanded = !state.diaryExpanded;
+              renderDiary();
+            },
+          },
+          state.diaryExpanded ? "Show fewer" : `Show all ${items.length}`
+        )
+      : null
+  );
+}
+
+/** "I watched this" on the selected movie. */
+function renderMyWatch() {
+  const box = $("#my-watch");
+  const movie = selectedMovie();
+  if (!movie) return;
+  if (!state.user) {
+    box.replaceChildren(h("p", { class: "muted" }, "Log in to mark this movie as watched."));
+    return;
+  }
+  const item = diaryItem(movie._id);
+  const inDiary = item?.source === "diary";
+  const day = (value) => {
+    const d = new Date(value);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  const today = day(Date.now());
+  fill(
+    box,
+    h(
+      "div",
+      { class: "card-head" },
+      h("h3", {}, inDiary ? "📔 You watched this" : "📔 Did you watch this?"),
+      inDiary
+        ? h("button", { type: "button", class: "link danger-text", onclick: handleRemoveWatch(movie._id) }, "Remove from diary")
+        : null
+    ),
+    item?.source === "review" ? h("p", { class: "muted small" }, "You reviewed it, so it already counts as watched.") : null,
+    h(
+      "form",
+      { class: "row", onsubmit: handleSaveWatch },
+      h(
+        "select",
+        { name: "rating", "aria-label": "How much did you like it?" },
+        h("option", { value: "" }, "No rating"),
+        [5, 4, 3, 2, 1].map((n) =>
+          h("option", { value: n, selected: item?.rating === n }, `${stars(n)} ${["", "hated it", "didn't like it", "it was OK", "liked it", "loved it"][n]}`)
+        )
+      ),
+      h("input", { name: "watchedAt", type: "date", max: today, value: inDiary ? day(item.watchedAt) : today, "aria-label": "When" }),
+      h("input", { name: "note", class: "grow", maxlength: 500, placeholder: "What did you like or not? (private)", value: inDiary ? (item.note ?? "") : "" }),
+      h("button", { type: "submit" }, inDiary ? "Update" : "I watched it")
+    )
+  );
+}
+
+const STEP_ICONS = { llm: "🧠", tool: "🔧", guard: "🛡️" };
+const DECIDED_BY = { code: "code", model: "model", plan: "plan" };
+const seconds = (ms) => (ms < 950 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
+
+function renderStep(step) {
+  const detail = { ...(step.args ? { args: step.args } : {}), ...(step.output !== undefined ? { output: step.output } : {}) };
+  return h(
+    "li",
+    { class: `step step-${step.kind}${step.error ? " step-error" : ""}` },
+    h(
+      "div",
+      { class: "step-head" },
+      h("span", {}, STEP_ICONS[step.kind]),
+      h("code", {}, step.name),
+      h("span", { class: `badge by-${step.decidedBy}`, title: "Who decided to run this step" }, DECIDED_BY[step.decidedBy]),
+      h("span", { class: "muted small" }, seconds(step.ms), step.tokens ? ` · ${step.tokens.input + step.tokens.output} tokens` : "")
+    ),
+    step.reason ? h("p", { class: "small step-reason" }, step.reason) : null,
+    step.kind === "tool" && Object.keys(step.args ?? {}).length ? h("code", { class: "small step-args" }, JSON.stringify(step.args)) : null,
+    h("p", { class: "small step-summary" }, `→ ${step.summary}`),
+    Object.keys(detail).length
+      ? h("details", { class: "small" }, h("summary", {}, "Full data"), h("pre", {}, JSON.stringify(detail, null, 2)))
+      : null
+  );
+}
+
+function renderTonightResult(r) {
+  return h(
+    "article",
+    { class: "tonight-run" },
+    h("h3", {}, strategyName(r.strategy)),
+    h(
+      "p",
+      { class: "badges" },
+      h("span", { class: "badge" }, seconds(r.usage.ms)),
+      h("span", { class: "badge" }, `${r.usage.llmCalls} model calls`),
+      h("span", { class: "badge" }, `${r.usage.toolCalls} tool calls`),
+      h("span", { class: "badge" }, `${r.usage.inputTokens + r.usage.outputTokens} tokens`),
+      r.stopReason !== "completed" ? h("span", { class: "badge opinion-disliked" }, r.stopReason.replace("_", " ")) : null,
+      traceLink(r)
+    ),
+    h("p", { class: "summary-text" }, r.message),
+    r.picks.length
+      ? h(
+          "ol",
+          { class: "picks" },
+          r.picks.map((p) =>
+            h(
+              "li",
+              {},
+              h("button", { type: "button", class: "link", onclick: openSearchHit(p._id) }, p.title),
+              h("span", { class: "muted small" }, [p.year, p.genre].filter(Boolean).map((x) => ` · ${x}`).join("")),
+              h("span", { class: "badge", title: "The model's score: tonight's request / your usual taste" }, `request ${p.requestFit}/5 · taste ${p.tasteFit}/5`),
+              h("div", { class: "small" }, p.reason)
+            )
+          )
+        )
+      : null,
+    r.question ? h("p", { class: "notice" }, r.question) : null,
+    h("details", { open: true }, h("summary", {}, `The path: ${r.steps.length} steps`), h("ol", { class: "steps" }, r.steps.map(renderStep)))
+  );
+}
+
+function renderTonight() {
+  const box = $("#tonight-result");
+  $("#tonight-form").querySelector("button").disabled = !state.user || state.tonightRunning !== null;
+  renderToolbox();
+  if (!state.user) {
+    box.replaceChildren(h("p", { class: "muted" }, "Log in to get recommendations based on your diary."));
+    return;
+  }
+  const running = state.tonightRunning;
+  const runs = STRATEGY_ORDER.filter((s) => state.tonight[s] || state.tonightErrors[s]);
+  fill(
+    box,
+    running
+      ? h("p", { class: "loading" }, h("span", { class: "spinner" }), h("span", { id: "tonight-timer" }, `${strategyName(running.strategy)} is working… 0s`))
+      : null,
+    runs.length
+      ? h(
+          "div",
+          { class: "tonight-runs" },
+          runs.map((s) =>
+            state.tonight[s]
+              ? renderTonightResult(state.tonight[s])
+              : h("article", { class: "tonight-run" }, h("h3", {}, strategyName(s)), h("p", { class: "danger-text" }, state.tonightErrors[s]))
+          )
+        )
+      : null
+  );
+}
+
+/** The four tools, and how often each implementation called each one for the current request. */
+function renderToolbox() {
+  const box = $("#toolbox-body");
+  const t = state.toolbox;
+  if (!t) return;
+  const calls = (strategy, tool) => {
+    const r = state.tonight[strategy];
+    return r ? `${r.usage.toolCounts[tool]}×` : "–";
+  };
+  const params = (tool) =>
+    Object.keys(tool.parameters.properties)
+      .map((name) => (tool.parameters.required.includes(name) ? name : `${name}?`))
+      .join(", ");
+  box.replaceChildren(
+    h(
+      "div",
+      { class: "table-scroll" },
+      h(
+        "table",
+        { class: "toolbox" },
+        h("thead", {}, h("tr", {}, h("th", {}, "Tool"), h("th", {}, "What it does (the model reads exactly this)"), t.strategies.map((s) => h("th", { class: "num" }, s.name)))),
+        h(
+          "tbody",
+          {},
+          t.tools.map((tool) =>
+            h(
+              "tr",
+              {},
+              h("td", {}, h("code", {}, `${tool.name}(${params(tool)})`), h("div", { class: "muted small" }, tool.builtOn)),
+              h("td", { class: "small" }, tool.description),
+              t.strategies.map((s) => h("td", { class: "num" }, calls(s.id, tool.name)))
+            )
+          ),
+          h(
+            "tr",
+            {},
+            h("td", {}, h("strong", {}, "Who decides the next step")),
+            h("td", { class: "small muted" }, `Limits, enforced by code: ${t.limits.maxSteps} steps, ${t.limits.maxTokens} tokens, ${t.limits.timeLimitMs / 1000} s. Model: ${t.model}. All tools are read-only.`),
+            t.strategies.map((s) => h("td", { class: "small num", title: s.description }, s.whoDecides))
+          )
+        )
+      )
+    )
+  );
 }
 
 /** "View trace" link when the server traces searches (SEARCH_TRACE=true); http(s) URLs only. */
@@ -759,9 +1093,10 @@ function renderMovies() {
 function renderDetail() {
   const hasMovie = Boolean(selectedMovie());
   $("#empty-detail").hidden = hasMovie;
-  for (const id of ["#movie-info", "#summary", "#reviews"]) $(id).hidden = !hasMovie;
+  for (const id of ["#movie-info", "#my-watch", "#summary", "#reviews"]) $(id).hidden = !hasMovie;
   if (!hasMovie) return;
   renderMovieInfo();
+  renderMyWatch();
   renderSummary();
   renderReviews();
 }
@@ -1096,6 +1431,7 @@ async function init() {
   $("#filter-form").addEventListener("submit", handleFilter);
   $("#clear-filter").addEventListener("click", handleClearFilter);
   $("#new-movie-form").addEventListener("submit", handleCreateMovie);
+  $("#tonight-form").addEventListener("submit", handleTonight);
   $("#text-form").addEventListener("submit", handleTextSearch);
   $("#search-form").addEventListener("submit", handleSearch);
   $("#hybrid-form").addEventListener("submit", handleHybridSearch);
@@ -1113,7 +1449,7 @@ async function init() {
     }
   }
   renderAll();
-  await run(loadMovies)();
+  await Promise.all([run(loadMovies)(), run(loadToolbox)(), run(loadDiary)()]);
 }
 
 init();

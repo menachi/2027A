@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import type { Types } from "mongoose";
 import config from "../config";
-import { generateJson } from "../llm/ollama.client";
+import { generateJson, type LlmExchange } from "../llm/ollama.client";
 import {
   SUMMARY_PROMPT_VERSION,
   SUMMARY_SCHEMA,
@@ -86,13 +86,16 @@ const generateAndStore = async (
   model: string,
   reviewsHash: string,
   selected: PromptInputReview[],
-  lines: string[]
+  lines: string[],
+  onExchange?: (exchange: LlmExchange) => void
 ): Promise<IReviewSummary> => {
   const output = await generateJson({
+    model,
     system: SUMMARY_SYSTEM_PROMPT,
     user: buildSummaryUserPrompt(movie, lines),
     schema: SUMMARY_SCHEMA,
     validate: (value) => validateSummary(value, movie.title),
+    onExchange,
   });
 
   const filter = { movie: movie._id, model };
@@ -130,9 +133,12 @@ const generateAndStore = async (
  */
 export const getMovieReviewSummary = async (
   movie: SummaryMovie,
-  { refresh = false }: { refresh?: boolean } = {}
+  {
+    refresh = false,
+    model = config.ollamaModel,
+    onExchange,
+  }: { refresh?: boolean; model?: string; onExchange?: (exchange: LlmExchange) => void } = {}
 ): Promise<MovieReviewSummary> => {
-  const model = config.ollamaModel;
   const stats = await getReviewStats(movie._id);
   const base = { movieId: String(movie._id), ...stats, model };
 
@@ -177,7 +183,7 @@ export const getMovieReviewSummary = async (
   const key = `${String(movie._id)}:${model}:${reviewsHash}`;
   let pending = inFlight.get(key);
   if (!pending) {
-    pending = generateAndStore(movie, model, reviewsHash, selected, lines).finally(() =>
+    pending = generateAndStore(movie, model, reviewsHash, selected, lines, onExchange).finally(() =>
       inFlight.delete(key)
     );
     inFlight.set(key, pending);
