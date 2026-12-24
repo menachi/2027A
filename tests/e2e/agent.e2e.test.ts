@@ -218,6 +218,46 @@ describe("ReAct", () => {
   });
 });
 
+describe("an empty request (taste alone)", () => {
+  // The model scores the request low and calls it closed: neither may count, there is no request.
+  const byTaste = (prompt: string) => {
+    const all = fitAll(prompt) as { decisions: Json[] };
+    all.decisions.forEach((d) => (d.request_fit = 1));
+    return all;
+  };
+
+  it("workflow: searches by taste without asking the model for settings", async () => {
+    replies.answer = byTaste;
+    const res = await request(app).post("/agent/tonight").set(...auth).send({ strategy: "workflow" });
+    expect(res.status).toBe(200);
+    expect(path(res.body.steps)).toEqual(["get_watch_history", "search_movies", "answer"]);
+    expect(res.body.steps[1].args.query).toContain("Inception");
+    expect(res.body.request).toBe("");
+    expect(res.body.picks).toHaveLength(3);
+    expect(titles(res.body)).not.toContain("Inception");
+    const saved = await request(app).get(`/agent/runs/${res.body.id}`).set(...auth);
+    expect(saved.body.request).toBe("");
+  });
+
+  it("react and plan: the model reads an open request, never an empty one", async () => {
+    replies.answer = byTaste;
+    const seen = scriptReact([callTool("get_watch_history")], [callTool("search_movies", { query: "sci-fi" })], "Done.");
+    expect((await tonight("react", "  ")).body.picks).toHaveLength(3);
+    expect(seen[0][1].content).toMatch(/^<request>Something I'd like tonight<\/request>\n.*by their taste alone/);
+
+    replies.plan = { steps: [{ tool: "get_watch_history", args: {}, reason: "r" }, { tool: "search_movies", args: { query: "$taste" }, reason: "r" }] };
+    expect((await tonight("plan", "")).body.picks).toHaveLength(3);
+    expect(generate.mock.calls.some(([req]) => req.user === "<request>Something I'd like tonight</request>")).toBe(true);
+  });
+
+  it("says so when the user has no taste yet", async () => {
+    const { auth: fresh } = await registerUser("new@example.com");
+    const res = await request(app).post("/agent/tonight").set(...fresh).send({ strategy: "workflow" });
+    expect(res.body.picks).toHaveLength(3);
+    expect(res.body.message).toContain("I don't know your taste yet");
+  });
+});
+
 describe("Plan-and-Execute", () => {
   const step = (tool: string, args: Json = {}) => ({ tool, args, reason: "planned" });
 
@@ -272,7 +312,7 @@ describe("the API around it", () => {
 
   it("validates the input and needs a token", async () => {
     expect((await tonight("autogpt")).status).toBe(400);
-    expect((await tonight("react", " ")).status).toBe(400);
+    expect((await tonight("react", "x")).status).toBe(400);
     expect((await tonight("react", "x".repeat(501))).status).toBe(400);
     expect((await request(app).post("/agent/tonight").send({ request: REQUEST })).status).toBe(401);
   });

@@ -778,7 +778,9 @@ function renderTonightResult(r) {
               {},
               h("button", { type: "button", class: "link", onclick: openSearchHit(p._id) }, p.title),
               h("span", { class: "muted small" }, [p.year, p.genre].filter(Boolean).map((x) => ` · ${x}`).join("")),
-              h("span", { class: "badge", title: "The model's score: tonight's request / your usual taste" }, `request ${p.requestFit}/5 · taste ${p.tasteFit}/5`),
+              r.request
+                ? h("span", { class: "badge", title: "The model's score: tonight's request / your usual taste" }, `request ${p.requestFit}/5 · taste ${p.tasteFit}/5`)
+                : h("span", { class: "badge", title: "The model's score: your usual taste" }, `taste ${p.tasteFit}/5`),
               h("div", { class: "small" }, p.reason)
             )
           )

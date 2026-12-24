@@ -392,7 +392,7 @@ const options: swaggerJsdoc.Options = {
           properties: {
             id: { type: "string" },
             strategy: { type: "string", enum: ["workflow", "react", "plan"] },
-            request: { type: "string" },
+            request: { type: "string", description: "Empty when the picks are by taste alone" },
             outcome: { type: "string", enum: ["recommendations", "question", "none"] },
             message: { type: "string" },
             picks: {

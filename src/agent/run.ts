@@ -9,6 +9,7 @@ import config from "../config";
 import { LlmBadResponseError } from "../llm/errors";
 import type { LlmStats } from "../llm/ollama.client";
 import { errorMessage, generationAttributes, traced } from "../services/searchTrace";
+import { TASTE_ONLY_REQUEST } from "./prompts";
 import { TonightState } from "./state";
 import { TOOLS, ToolInputError, isToolName, type ToolContext } from "./tools";
 import { TOOL_NAMES, type StopReason, type ToolName, type TonightResult, type TrajectoryStep } from "./types";
@@ -31,10 +32,18 @@ export class TonightRun {
   private outputTokens = 0;
   private innerLlmCalls = 0;
 
+  /** The user left the request empty: recommend by taste alone. */
+  readonly tasteOnly: boolean;
+  /** The request as the model reads it, never empty. */
+  readonly request: string;
+
   constructor(
-    readonly request: string,
+    request: string,
     readonly userId: string
-  ) {}
+  ) {
+    this.tasteOnly = request === "";
+    this.request = request || TASTE_ONLY_REQUEST;
+  }
 
   /** The budget that ran out, if any. Checked by the code between steps, never by the model. */
   limitHit(): Extract<StopReason, "token_limit" | "time_limit"> | null {

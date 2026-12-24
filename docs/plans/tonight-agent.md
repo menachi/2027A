@@ -33,6 +33,7 @@ They share the state (`state.ts`), the recorder (`run.ts`) and the final step (`
 
 - **State vs. history:** the message history is text for the model; `TonightState` is what the code relies on (found, seen, filter, review checks). Candidates and rejected movies are derived from it.
 - **The answer:** the model scores numbered candidates (request fit, taste fit), the code picks. It can't recommend a movie that isn't in the catalog, or one that was seen: if the strategy never read the history, `seen-movies-guard` does, and records that it had to.
+- **An empty request** means "by my taste alone". The model reads the open request "Something I'd like tonight", the workflow skips the step that extracts settings, and the code counts only the taste score. With no rated movies the message says the picks are general.
 - **Limits live in code:** 8 steps, 60,000 tokens, 180 s; a repeated call is refused, a third one ends the run. Recovery advice lives in the prompt.
 - **Untrusted text:** the request, plots and reviews are data. The tools are read-only and the answer is picked by number, so an injected review can at most affect scores.
 

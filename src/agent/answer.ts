@@ -19,8 +19,11 @@ export interface AnswerOutput {
   question: string | null;
 }
 
-/** Checks the model's JSON. Unknown and repeated movie numbers are dropped. */
-export const validateAnswer = (value: unknown, candidateCount: number): AnswerOutput => {
+/**
+ * Checks the model's JSON. Unknown and repeated movie numbers are dropped. `tasteOnly`: the user
+ * left the request empty, so it is open whatever the model says.
+ */
+export const validateAnswer = (value: unknown, candidateCount: number, tasteOnly = false): AnswerOutput => {
   const { open_request: open, decisions, question } = (value ?? {}) as Record<string, unknown>;
   if (!Array.isArray(decisions)) throw new LlmBadResponseError('LLM output field "decisions" must be an array');
   const seen = new Set<number>();
@@ -31,7 +34,7 @@ export const validateAnswer = (value: unknown, candidateCount: number): AnswerOu
     if (typeof reason !== "string" || !reason.trim() || typeof requestFit !== "number" || typeof tasteFit !== "number") continue;
     seen.add(movie);
     // An open request ("something I'd like") is fulfilled by the user's taste alone.
-    valid.push({ movie, reason: reason.trim(), requestFit: open === true ? tasteFit : requestFit, tasteFit });
+    valid.push({ movie, reason: reason.trim(), requestFit: tasteOnly || open === true ? tasteFit : requestFit, tasteFit });
   }
   if (valid.length === 0) throw new LlmBadResponseError("LLM judged none of the candidates");
   return { decisions: valid, question: typeof question === "string" && question.trim() ? question.trim() : null };
@@ -87,7 +90,7 @@ export const composeAnswer = async (run: TonightRun, question: string | null = n
         system: ANSWER_SYSTEM_PROMPT,
         user: buildAnswerPrompt({ request: run.request, taste: state.taste, filter: state.filter, candidates, reviews: state.reviews }),
         schema: answerSchema(candidates.length),
-        validate: (value) => validateAnswer(value, candidates.length),
+        validate: (value) => validateAnswer(value, candidates.length, run.tasteOnly),
         onExchange,
       }),
     (o) => ({
@@ -107,10 +110,13 @@ export const composeAnswer = async (run: TonightRun, question: string | null = n
     });
   const ask = picks.length < TARGET_PICKS ? (output.question ?? question) : null;
   if (picks.length === 0) return noPicks(ask, "None of the movies I found really fits this request.");
+  // Taste alone, but nothing is known about it yet: say so instead of pretending.
+  const noTaste = run.tasteOnly && !state.taste?.rated;
   return {
     outcome: "recommendations",
-    message:
-      picks.length === TARGET_PICKS
+    message: noTaste
+      ? "I don't know your taste yet, so these are general picks. Rate a few movies in your diary to get personal ones."
+      : picks.length === TARGET_PICKS
         ? `Here are ${TARGET_PICKS} movies for tonight.`
         : `Only ${picks.length} movie${picks.length === 1 ? "" : "s"} you haven't seen fit${picks.length === 1 ? "s" : ""} this request.`,
     picks,

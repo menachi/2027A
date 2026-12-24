@@ -3,10 +3,21 @@ import type { MovieFilter, ReviewNote } from "./state";
 import type { AgentMovie } from "./types";
 
 // Bump when any prompt or schema of the recommender changes (saved with every run).
-export const TONIGHT_PROMPT_VERSION = "4";
+export const TONIGHT_PROMPT_VERSION = "5";
 
 export const TARGET_PICKS = 3;
 export const RECENT_YEARS = 10;
+
+/** What the model reads when the user left the request empty: the choice is by taste alone. */
+export const TASTE_ONLY_REQUEST = "Something I'd like tonight";
+
+/**
+ * Added for the ReAct agent when the request is empty. Without it the model searched for the words
+ * "something I'd like tonight", filtered by Comedy, and gave every user the same three movies.
+ */
+export const REACT_TASTE_ONLY_NOTE =
+  "The user named no theme, genre or mood, so choose by their taste alone. After get_watch_history, call search_movies with a query " +
+  "made of the genres and movies they like, as that result shows them. Do not search for the words of the request, and do not filter.";
 
 /** User text and catalog text are data: one line, without the tags that delimit them. */
 export const clean = (value: string) =>

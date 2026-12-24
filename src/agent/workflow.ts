@@ -29,8 +29,9 @@ const validateSettings = (value: unknown): Settings => {
 export const runWorkflow = async (run: TonightRun): Promise<{ stopReason: StopReason; question: null }> => {
   const genres = await listGenres();
 
-  // 1. Request -> settings (the only decision the model makes about the search).
-  const settings = await run.llm<Settings, LlmExchange>(
+  // 1. Request -> settings (the only decision the model makes about the search). An empty request
+  //    has nothing to extract.
+  const settings: Settings = run.tasteOnly ? { query: null, filter: {}, focus: null } : await run.llm<Settings, LlmExchange>(
     { name: "extract_filters", decidedBy: "code", reason: "Step 1 of the fixed workflow" },
     jsonAttributes,
     (onExchange) =>

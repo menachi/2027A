@@ -274,6 +274,15 @@ Authorization: Bearer {{login.response.body.accessToken}}
 ### The toolbox, and who decides the next step in each strategy
 GET http://localhost:3000/agent/tools
 
+### By my taste alone: no request
+POST http://localhost:3000/agent/tonight
+Authorization: Bearer {{login.response.body.accessToken}}
+Content-Type: application/json
+
+{
+  "strategy": "workflow"
+}
+
 ### 1. Workflow (no agent)
 POST http://localhost:3000/agent/tonight
 Authorization: Bearer {{login.response.body.accessToken}}

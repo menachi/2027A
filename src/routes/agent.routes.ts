@@ -45,9 +45,8 @@ router.get("/tools", listTools);
  *         application/json:
  *           schema:
  *             type: object
- *             required: [request]
  *             properties:
- *               request: { type: string, minLength: 2, maxLength: 500, example: "Like Inception, but lighter, recent, and new to me." }
+ *               request: { type: string, maxLength: 500, description: "What you feel like tonight, 2-500 characters. Leave it out or empty to get picks by your taste alone.", example: "Like Inception, but lighter, recent, and new to me." }
  *               strategy: { type: string, enum: [workflow, react, plan], default: react }
  *     responses:
  *       200:

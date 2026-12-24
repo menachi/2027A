@@ -6,7 +6,7 @@
 import config from "../config";
 import { chatWithTools, type ChatMessage, type ToolChatExchange, type ToolSpec } from "../llm/ollama.client";
 import { chatAttributes } from "../services/searchTrace";
-import { reactSystemPrompt, requestBlock } from "./prompts";
+import { REACT_TASTE_ONLY_NOTE, reactSystemPrompt, requestBlock } from "./prompts";
 import { callKey, type TonightRun } from "./run";
 import { listGenres, toolSpecs } from "./tools";
 import type { StopReason } from "./types";
@@ -35,7 +35,7 @@ export const runReact = async (run: TonightRun): Promise<{ stopReason: StopReaso
   const tools = withReason(toolSpecs(await listGenres()));
   const messages: ChatMessage[] = [
     { role: "system", content: reactSystemPrompt(new Date().getFullYear()) },
-    { role: "user", content: requestBlock(run.request) },
+    { role: "user", content: run.tasteOnly ? `${requestBlock(run.request)}\n${REACT_TASTE_ONLY_NOTE}` : requestBlock(run.request) },
   ];
   const calls = new Map<string, number>();
 

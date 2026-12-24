@@ -32,11 +32,12 @@ const STRATEGY_INFO: Record<Strategy, { name: string; whoDecides: string; descri
 // One run at a time per user: a run keeps the local model busy for a while.
 const running = new Set<string>();
 
-// POST /agent/tonight { request, strategy }
+// POST /agent/tonight { request?, strategy }. No request, or an empty one: by the user's taste alone.
 export const tonight = async (req: Request, res: Response) => {
-  const { request, strategy = "react" } = (req.body ?? {}) as Record<string, unknown>;
-  if (typeof request !== "string" || request.trim().length < MIN_REQUEST_CHARS || request.length > MAX_REQUEST_CHARS) {
-    return res.status(400).json({ error: `request must be a text of ${MIN_REQUEST_CHARS}-${MAX_REQUEST_CHARS} characters` });
+  const { request = "", strategy = "react" } = (req.body ?? {}) as Record<string, unknown>;
+  const isShort = typeof request === "string" && request.trim().length > 0 && request.trim().length < MIN_REQUEST_CHARS;
+  if (typeof request !== "string" || isShort || request.length > MAX_REQUEST_CHARS) {
+    return res.status(400).json({ error: `request must be empty or a text of ${MIN_REQUEST_CHARS}-${MAX_REQUEST_CHARS} characters` });
   }
   if (!STRATEGIES.includes(strategy as Strategy)) {
     return res.status(400).json({ error: `strategy must be one of: ${STRATEGIES.join(", ")}` });

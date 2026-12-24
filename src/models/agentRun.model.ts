@@ -13,7 +13,7 @@ const agentRunSchema = new mongoose.Schema<IAgentRun>(
   {
     user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
     strategy: { type: String, enum: STRATEGIES, required: true },
-    request: { type: String, required: true },
+    request: { type: String, default: "" }, // empty = by taste alone,
     promptVersion: { type: String, required: true },
     outcome: { type: String, required: true },
     message: { type: String, required: true },
