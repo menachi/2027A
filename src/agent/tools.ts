@@ -16,6 +16,7 @@ import Review from "../models/review.model";
 import { runHybridSearch } from "../services/hybridSearch.service";
 import { getMovieReviewSummary } from "../services/reviewSummary.service";
 import { buildTasteProfile, getWatchHistory } from "../services/watchHistory.service";
+import { TARGET_PICKS } from "./prompts";
 import { filterMismatch, type MovieFilter, type TonightState } from "./state";
 import { TOOL_NAMES, type AgentMovie, type ToolName } from "./types";
 
@@ -60,7 +61,7 @@ export const TOOL_INFO: Record<ToolName, { description: string; builtOn: string 
   filter_movies: {
     description:
       "Keep only movies with an exact genre, release years or minimum average rating. " +
-      "It narrows the movies found so far; if none of them match, it looks in the whole catalog.",
+      "It narrows the movies found so far; if too few unseen ones match, it adds matches from the whole catalog.",
     builtOn: "Movie metadata and review ratings",
   },
   summarize_reviews: {
@@ -220,9 +221,12 @@ const filterMovies = async (args: Record<string, unknown>, { state }: ToolContex
   state.filter = filter;
   const before = state.found.size;
   let matches = [...state.found.values()].filter((m) => !filterMismatch(m, filter));
+  const foundMatches = matches.length;
   let scope = "movies found so far";
-  if (matches.length === 0) {
-    scope = "whole catalog";
+  // A search returns only the closest movies. For a user who has seen most of those, the rest of
+  // the catalog is where the unseen matches are.
+  if (matches.filter((m) => !state.hasSeen(m)).length < TARGET_PICKS) {
+    scope = foundMatches === 0 ? "whole catalog" : "movies found so far, then the whole catalog";
     const year = {
       ...(yearMin !== undefined ? { $gte: yearMin } : {}),
       ...(yearMax !== undefined ? { $lte: yearMax } : {}),
@@ -233,11 +237,12 @@ const filterMovies = async (args: Record<string, unknown>, { state }: ToolContex
     })
       .select(CATALOG_FIELDS)
       .lean();
-    matches = (await withRatings(docs))
+    const added = (await withRatings(docs.filter((d) => !state.found.has(String(d._id)))))
       .filter((m) => !filterMismatch(m, filter) && !state.hasSeen(m))
       .sort((a, b) => (b.averageRating ?? 0) - (a.averageRating ?? 0))
       .slice(0, MAX_CATALOG_MATCHES);
-    state.addFound(matches);
+    state.addFound(added);
+    matches = [...matches, ...added];
   }
   const usable = state.candidates();
   const seen = matches.filter((m) => state.hasSeen(m)).length;
@@ -252,7 +257,8 @@ const filterMovies = async (args: Record<string, unknown>, { state }: ToolContex
     summary:
       scope === "whole catalog"
         ? `${matches.length} in the whole catalog${before ? ` (none of the ${before} found so far matched)` : ""}`
-        : `${matches.length} of ${before} match${seen ? ` (${seen} already seen)` : ""}`,
+        : `${foundMatches} of ${before} match${seen ? ` (${seen} already seen)` : ""}` +
+          (matches.length > foundMatches ? `, ${matches.length - foundMatches} more from the whole catalog` : ""),
   };
 };
 

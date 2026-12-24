@@ -260,6 +260,10 @@ const options: swaggerJsdoc.Options = {
                     displayName: { type: "string", example: "Alice" },
                   },
                 },
+                sample: {
+                  type: "boolean",
+                  description: "True on the seed data's fictional reviews; missing on reviews written through the API.",
+                },
                 createdAt: { type: "string", format: "date-time" },
                 updatedAt: { type: "string", format: "date-time" },
               },

@@ -3,7 +3,7 @@ import type { MovieFilter, ReviewNote } from "./state";
 import type { AgentMovie } from "./types";
 
 // Bump when any prompt or schema of the recommender changes (saved with every run).
-export const TONIGHT_PROMPT_VERSION = "3";
+export const TONIGHT_PROMPT_VERSION = "4";
 
 export const TARGET_PICKS = 3;
 export const RECENT_YEARS = 10;

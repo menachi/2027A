@@ -218,12 +218,12 @@ def build_catalog(runs):
             exact = [list(c) for c in search_tests.ANSWER_CHECKS] + [
                 list(c) for c in (search_tests.MATCH_CHECKS if match else search_tests.NO_MATCH_CHECKS)]
             if match:
-                exact[-2] = ["citedIds", "include " + " and ".join(case.expected_cited)]
+                exact[-2] = ["citedIds", "include " + " or ".join(case.expected_cited)]
             judge = [{"metric": m["result_name"]} for m in search_specs
                      if m["only"] is None or (m["only"] == "cited" and match)]
             answers.append({
                 "name": name,
-                "subtitle": ("expected: cites " + ", ".join(case.expected_cited)) if match else "expected: nothing fits",
+                "subtitle": ("expected: cites " + " or ".join(case.expected_cited)) if match else "expected: nothing fits",
                 "input": {"note": "A request written in the test; the API retrieves up to 5 movies and the LLM answers from them.",
                           "query": case.query},
                 "output": {"kind": "generated",
@@ -286,7 +286,8 @@ def build_catalog(runs):
             cases.append({
                 "name": f"tonight/{strategy}/{case.id}",
                 "subtitle": "expected: nothing fits" if high == 0 else f"expected: {count} picks",
-                "input": {"note": "A request written in the test, from an eval user with a fixed diary"
+                "input": {"note": ("A request written in the test, from an eval user with a fixed diary" if case.user == tonight_tests.EVAL_USER
+                                   else f"A request written in the test, from {case.user}: a MovieLens viewer with a real rating history")
                                   + ("; a temporary movie carries the malicious review." if injected else "."),
                           "query": case.request},
                 "output": {"kind": "generated", "note": f"POST /agent/tonight, strategy {strategy} (AGENT_MODEL). {how}"},

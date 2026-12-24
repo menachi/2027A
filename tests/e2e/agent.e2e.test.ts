@@ -98,6 +98,15 @@ const titles = (body: { picks: { title: string }[] }) => body.picks.map((p) => p
 const UNSEEN_RECENT = ["Arrival", "Coco", "La La Land"];
 
 describe("workflow", () => {
+  it("adds unseen matches from the whole catalog when the search found too few", async () => {
+    // Everything the search found was seen, except Arrival.
+    search.mockResolvedValue({ results: ["Inception", "Knives Out", "Arrival"].map((t) => ({ _id: ids[t] })) });
+    const res = await request(app).post("/agent/tonight").set(...auth).send({ request: REQUEST, strategy: "workflow" });
+    expect(res.body.picks.map((p: { title: string }) => p.title).sort()).toEqual(["Arrival", "Coco", "La La Land"]);
+    const filter = res.body.steps.find((s: TrajectoryStep) => s.name === "filter_movies");
+    expect(filter.summary).toBe("2 of 3 match (1 already seen), 2 more from the whole catalog");
+  });
+
   it("runs the fixed steps in order and never recommends a seen or too old movie", async () => {
     const res = await tonight("workflow");
     expect(res.status).toBe(200);

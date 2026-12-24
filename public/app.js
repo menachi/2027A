@@ -1368,6 +1368,7 @@ function renderReviews() {
         { class: "review-head" },
         h("span", { class: "stars", title: `${review.rating}/5` }, stars(review.rating)),
         h("strong", {}, review.author?.displayName || "unknown"),
+        review.sample ? h("span", { class: "badge", title: "Fictional review from the seed data" }, "sample") : null,
         mine ? h("span", { class: "badge" }, "you") : null,
         h("span", { class: "muted small" }, formatDate(review.createdAt)),
         mine
