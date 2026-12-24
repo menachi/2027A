@@ -254,6 +254,9 @@ button.link {
   border-radius: 999px;
   border: 1px solid var(--border);
 }
+.trace-link {
+  margin-left: auto;
+}
 .badge.cached {
   border-color: var(--ok);
   color: var(--ok);
@@ -420,4 +423,45 @@ button.link {
 }
 .toast-info {
   background: #364fc7;
+}
+
+/* RAG search */
+#search-form .grow {
+  flex: 1 1 320px;
+}
+.search-hits {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.search-hits .badge {
+  margin-left: 8px;
+}
+.hit-desc {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  margin-top: 2px;
+}
+
+/* Text and hybrid search: same layout as the RAG card, plus where each result came from */
+#hybrid-form .grow,
+#text-form .grow {
+  flex: 1 1 320px;
+}
+.search-hits .badge.source {
+  margin-left: 4px;
+  font-weight: normal;
+}
+.badge.source.vector {
+  background: #e7f5ff;
+  color: #1864ab;
+}
+.badge.source.text {
+  background: #fff4e6;
+  color: #d9480f;
 }

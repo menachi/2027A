@@ -12,9 +12,10 @@
  *
  *   npm run seed                                   (MONGO_URI or the default dev DB)
  *   npm run seed -- --refresh                      (also update the seed movies' fields)
- *   MONGO_URI=mongodb://localhost:27017/other npm run seed
+ *   MONGO_URI=mongodb://localhost:27017/other npm run seed   (any other DB)
  */
 import mongoose from "mongoose";
+import config from "../src/config";
 import Movie, { type IMovie } from "../src/models/movie.model";
 import Review from "../src/models/review.model";
 import User from "../src/models/user.model";
@@ -22,7 +23,7 @@ import { hashPassword } from "../src/utils/password";
 import { BULK_MOVIE_TITLE, BULK_TOTAL_REVIEWS, generateBulkReviews } from "./seed-bulk";
 import { SEED_MOVIES, SEED_PASSWORD, SEED_USERS } from "./seed-data";
 
-const MONGO_URI = process.env.MONGO_URI || "mongodb://localhost:27017/movie-reviews";
+const MONGO_URI = config.mongoUri;
 
 // Movie fields the seed may fill in on an existing movie when they are empty.
 const FILLABLE_FIELDS = ["director", "genre", "description", "plot", "cast"] as const;

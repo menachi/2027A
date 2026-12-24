@@ -1,6 +1,6 @@
 import config from "../../src/config";
 import { LlmBadResponseError, LlmUnavailableError } from "../../src/llm/errors";
-import { generateJson } from "../../src/llm/ollama.client";
+import { embed, generateJson } from "../../src/llm/ollama.client";
 
 const fetchMock = jest.spyOn(global, "fetch");
 
@@ -87,5 +87,93 @@ describe("generateJson", () => {
   it("maps a response without message content to LlmBadResponseError", async () => {
     fetchMock.mockResolvedValue(jsonResponse({ done: true }));
     await expect(generateJson(request)).rejects.toThrow(LlmBadResponseError);
+  });
+});
+
+describe("generateJson onExchange", () => {
+  it("reports the request as sent, the raw content and Ollama's stats", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({ message: { content: '{"ok":true}' }, prompt_eval_count: 12, eval_count: 5, total_duration: 1e9, done: true })
+    );
+    const onExchange = jest.fn();
+
+    await generateJson({ ...request, onExchange });
+
+    expect(onExchange).toHaveBeenCalledWith({
+      request: {
+        model: config.ollamaModel,
+        options: { temperature: 0.2, num_ctx: config.ollamaNumCtx },
+        messages: [
+          { role: "system", content: "SYSTEM" },
+          { role: "user", content: "USER" },
+        ],
+        format: { type: "object" },
+      },
+      content: '{"ok":true}',
+      stats: { prompt_eval_count: 12, eval_count: 5, total_duration: 1e9 },
+    });
+  });
+
+  it("reports the exchange before validation, so a rejected reply is still seen", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ message: { content: "not json" } }));
+    const onExchange = jest.fn();
+
+    await expect(generateJson({ ...request, onExchange })).rejects.toThrow(LlmBadResponseError);
+    expect(onExchange).toHaveBeenCalledWith(expect.objectContaining({ content: "not json", stats: {} }));
+  });
+
+  it("ignores an observer that throws", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ message: { content: '{"ok":true}' } }));
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const onExchange = () => {
+      throw new Error("observer bug");
+    };
+
+    await expect(generateJson({ ...request, onExchange })).resolves.toEqual({ ok: true });
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+});
+
+describe("embed", () => {
+  const vector = (n = config.embedDimensions) => Array.from({ length: n }, (_, i) => i / n);
+
+  it("posts all inputs to /api/embed with the embedding model and returns one vector each", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ embeddings: [vector(), vector()] }));
+
+    await expect(embed(["a", "b"])).resolves.toHaveLength(2);
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(`${config.ollamaUrl}/api/embed`);
+    expect(JSON.parse(String(init!.body))).toEqual({
+      model: config.ollamaEmbedModel,
+      input: ["a", "b"],
+      truncate: true,
+    });
+  });
+
+  it("makes no request for an empty input", async () => {
+    await expect(embed([])).resolves.toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects vectors of the wrong dimension with LlmBadResponseError", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ embeddings: [vector(10)] }));
+    await expect(embed(["a"])).rejects.toThrow(/EMBED_DIMENSIONS/);
+  });
+
+  it("rejects the wrong number of vectors", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ embeddings: [vector()] }));
+    await expect(embed(["a", "b"])).rejects.toThrow(LlmBadResponseError);
+  });
+
+  it("maps a missing embedding model to a 503 with an `ollama pull` hint", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ error: "model 'x' not found" }, 404));
+    await expect(embed(["a"])).rejects.toThrow(`ollama pull ${config.ollamaEmbedModel}`);
+  });
+
+  it("maps a connection failure to LlmUnavailableError", async () => {
+    fetchMock.mockRejectedValue(new TypeError("fetch failed"));
+    await expect(embed(["a"])).rejects.toThrow(LlmUnavailableError);
   });
 });

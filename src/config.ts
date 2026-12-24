@@ -23,6 +23,10 @@ const positiveNumber = (name: string, fallback: number): number => {
 type ExpiresIn = NonNullable<SignOptions["expiresIn"]>;
 
 const config = {
+  // Dev default: the Atlas Local container (mongod + mongot, docker-compose.yml), which is
+  // needed for $vectorSearch. Start it with `npm run db:search:up`.
+  mongoUri: process.env.MONGO_URI || "mongodb://localhost:27018/movie-reviews?directConnection=true",
+
   accessSecret: secret("JWT_ACCESS_SECRET", "dev-access-secret-change-me"),
   refreshSecret: secret("JWT_REFRESH_SECRET", "dev-refresh-secret-change-me"),
   // Values like "15m" / "7d" (parsed by the `ms` package inside jsonwebtoken).
@@ -41,6 +45,22 @@ const config = {
   summaryMaxReviews: positiveNumber("SUMMARY_MAX_REVIEWS", 50),
   summaryMaxPromptChars: positiveNumber("SUMMARY_MAX_PROMPT_CHARS", 24_000),
   summaryRefreshCooldownMs: positiveNumber("SUMMARY_REFRESH_COOLDOWN_MS", 5 * 60_000),
+
+  // Embeddings + vector search (RAG movie search). EMBED_DIMENSIONS must match the model
+  // (nomic-embed-text: 768) and the vector index's numDimensions.
+  ollamaEmbedModel: process.env.OLLAMA_EMBED_MODEL || "nomic-embed-text",
+  embedDimensions: positiveNumber("EMBED_DIMENSIONS", 768),
+  searchDefaultLimit: positiveNumber("SEARCH_DEFAULT_LIMIT", 5),
+  searchMaxLimit: positiveNumber("SEARCH_MAX_LIMIT", 20),
+  // Results scoring below this are dropped (vectorSearchScore for cosine is (1 + cos) / 2, 0..1).
+  // Tuned for nomic-embed-text on the seed movies: correct top hits ~0.83+, off-topic queries <= ~0.76.
+  searchMinScore: positiveNumber("SEARCH_MIN_SCORE", 0.76),
+
+  // Search tracing (OpenTelemetry -> self-hosted Langfuse, docker-compose.tracing.yml). Off unless
+  // SEARCH_TRACE=true (npm run dev:trace); keys come from .env.tracing (npm run tracing:env).
+  searchTrace: process.env.SEARCH_TRACE === "true",
+  langfuseBaseUrl: (process.env.LANGFUSE_BASE_URL || "http://localhost:3001").replace(/\/+$/, ""),
+  langfuseProjectId: process.env.LANGFUSE_PROJECT_ID || "movie-reviews",
 };
 
 export default config;

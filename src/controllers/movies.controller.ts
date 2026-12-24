@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import Movie, { type IMovie } from "../models/movie.model";
 import Review from "../models/review.model";
 import ReviewSummary from "../models/reviewSummary.model";
+import { syncMovieEmbedding } from "../services/movieEmbedding.service";
 
 type IdParams = { id: string };
 
@@ -38,6 +39,8 @@ export const getMovieById = async (req: Request<IdParams>, res: Response) => {
 
 export const createMovie = async (req: Request, res: Response) => {
   const movie = await Movie.create(pickMovieFields(req.body));
+  // Fire-and-forget (never throws): search must not make movie writes depend on Ollama.
+  void syncMovieEmbedding(movie._id);
   res.status(201).json(movie);
 };
 
@@ -47,7 +50,8 @@ export const updateMovie = async (req: Request<IdParams>, res: Response) => {
   // Full replacement of the movie fields: set what was sent, unset what was omitted
   // (an update instead of a replace keeps createdAt intact).
   const $set: Partial<IMovie> = {};
-  const $unset: Partial<Record<keyof IMovie, "">> = {};
+  // embeddingHash is always cleared, so a failed re-embed is retried by embedMissingMovies.
+  const $unset: Partial<Record<keyof IMovie, "">> = { embeddingHash: "" };
   for (const [key, value] of Object.entries(pickMovieFields(req.body)) as [
     keyof IMovie,
     IMovie[keyof IMovie],
@@ -61,6 +65,7 @@ export const updateMovie = async (req: Request<IdParams>, res: Response) => {
     { returnDocument: "after", runValidators: true }
   );
   if (!movie) return notFound(res);
+  void syncMovieEmbedding(movie._id);
   res.json(movie);
 };
 

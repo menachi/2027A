@@ -1,0 +1,22 @@
+# MongoDB with vector search (mongod + mongot bundled) for the RAG movie search.
+# The Homebrew mongod on 27017 has no mongot (and mongot has no native macOS build),
+# so this runs next to it on port 27018. Dev only: no auth, bound to localhost.
+#
+#   npm run db:search:up      start (and wait until healthy)
+#   npm run db:search:down    stop (data is kept in the named volumes)
+services:
+  mongodb-search:
+    image: mongodb/mongodb-atlas-local:8.0.37
+    container_name: movie-reviews-mongodb-search
+    ports:
+      - "127.0.0.1:27018:27017"
+    volumes:
+      - mongodb-search-db:/data/db
+      - mongodb-search-configdb:/data/configdb
+      - mongodb-search-mongot:/data/mongot
+    # The image ships its own healthcheck (mongod and mongot ready).
+
+volumes:
+  mongodb-search-db:
+  mongodb-search-configdb:
+  mongodb-search-mongot:
