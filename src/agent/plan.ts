@@ -105,16 +105,13 @@ const executeSteps = async (run: TonightRun, steps: PlanStep[], alreadyRun: Set<
   // The plan's step limit counts tool calls (the ReAct loop's counts model turns).
   const maxToolCalls = config.agentMaxSteps + TARGET_PICKS;
 
-  while (steps.length > 0) {
+  for (const [i, step] of steps.entries()) {
     const limit = run.limitHit();
     if (limit) {
       await run.guard(limit, "Budget used up: answering with what was found so far");
       return { ended: "limit", stopReason: limit };
     }
 
-    // Takes the step off the list, so `steps` always holds what is left to run. The list is also the
-    // recorded output of the "plan" step, so a saved run shows there only the steps that didn't run.
-    const step = steps.shift()!;
     let failure: string | null = null;
     for (const args of resolveStep(step, run)) {
       const key = callKey(step.tool, args);
@@ -132,7 +129,7 @@ const executeSteps = async (run: TonightRun, steps: PlanStep[], alreadyRun: Set<
     }
 
     const surprise = failure ?? noCandidatesLeft(step.tool, run.state);
-    if (surprise) return { ended: "surprise", surprise, stepsNotRun: steps };
+    if (surprise) return { ended: "surprise", surprise, stepsNotRun: steps.slice(i + 1) };
   }
 
   const left = run.state.candidates().length;

@@ -265,6 +265,8 @@ describe("Plan-and-Execute", () => {
     replies.plan = { steps: [step("get_watch_history"), step("search_movies", { query: "$taste" }), step("filter_movies", { year_min: 2016, min_rating: 0 })] };
     const res = await tonight("plan");
     expect(path(res.body.steps)).toEqual(["plan", "get_watch_history", "search_movies", "filter_movies", "answer"]);
+    // The recorded plan stays whole after its steps ran.
+    expect(res.body.steps[0].output.map((s: { tool: string }) => s.tool)).toEqual(["get_watch_history", "search_movies", "filter_movies"]);
     expect(res.body.steps[2]).toMatchObject({ decidedBy: "plan", args: { query: expect.stringContaining("Inception") } });
     expect(res.body.steps[3].args).toEqual({ year_min: 2016 }); // the empty limit was dropped
     expect(titles(res.body).sort()).toEqual(UNSEEN_RECENT);
@@ -285,6 +287,8 @@ describe("Plan-and-Execute", () => {
     const res = await tonight("plan");
     expect(path(res.body.steps)).toEqual(["plan", "get_watch_history", "search_movies", "replan", "search_movies", "answer"]);
     expect(res.body.steps[3].reason).toMatch(/already seen/);
+    expect(res.body.steps[0].output).toHaveLength(3);
+    expect(res.body.steps[3].output.steps).toHaveLength(1);
     expect(res.body.outcome).toBe("recommendations");
   });
 
