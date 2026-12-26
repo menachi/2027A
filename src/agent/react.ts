@@ -4,42 +4,19 @@
  * it are the limits, which live in code: steps, repeated calls, tokens and time.
  */
 import config from "../config";
-import { chatWithTools, type ChatMessage, type ToolChatExchange, type ToolSpec } from "../llm/ollama.client";
-import { chatAttributes } from "../services/searchTrace";
+import type { ChatMessage, ToolSpec } from "../llm/ollama.client";
 import { REACT_TASTE_ONLY_NOTE, reactSystemPrompt, requestBlock } from "./prompts";
 import { callKey, type TonightRun } from "./run";
 import { listGenres, toolSpecs } from "./tools";
-import type { StopReason } from "./types";
+import type { StrategyResult } from "./types";
 
-/**
- * Every tool gets a `reason` argument for the loop: small models return tool calls without any
- * text, so this is where the "Reason" of ReAct becomes visible. It is removed before the call.
- */
-export const withReason = (specs: ToolSpec[]): ToolSpec[] =>
-  specs.map((spec) => {
-    const parameters = spec.function.parameters as { properties: object; required: string[] };
-    return {
-      ...spec,
-      function: {
-        ...spec.function,
-        parameters: {
-          ...parameters,
-          properties: { reason: { type: "string", description: "Why this step, in a few words" }, ...parameters.properties },
-          required: ["reason", ...parameters.required],
-        },
-      },
-    };
-  });
-
-export const runReact = async (run: TonightRun): Promise<{ stopReason: StopReason; question: string | null }> => {
+export const runReact = async (run: TonightRun): Promise<StrategyResult> => {
   const tools = withReason(toolSpecs(await listGenres()));
-  const messages: ChatMessage[] = [
-    { role: "system", content: reactSystemPrompt(new Date().getFullYear()) },
-    { role: "user", content: run.tasteOnly ? `${requestBlock(run.request)}\n${REACT_TASTE_ONLY_NOTE}` : requestBlock(run.request) },
-  ];
-  const calls = new Map<string, number>();
+  // The message history: everything the model knows. It grows with every step.
+  const messages = firstMessages(run);
+  const timesCalled = new Map<string, number>();
 
-  for (let step = 1; step <= config.agentMaxSteps; step++) {
+  for (let turn = 1; turn <= config.agentMaxSteps; turn++) {
     const limit = run.limitHit();
     if (limit) {
       await run.guard(limit, "Budget used up: answering with what was found so far");
@@ -47,41 +24,81 @@ export const runReact = async (run: TonightRun): Promise<{ stopReason: StopReaso
     }
 
     // Reason: the model decides the next step.
-    const { message, toolCalls } = await run.llm<Awaited<ReturnType<typeof chatWithTools>>, ToolChatExchange>(
-      { name: "decide", decidedBy: "code", reason: `Turn ${step} of at most ${config.agentMaxSteps}` },
-      chatAttributes,
-      (onExchange) => chatWithTools({ model: config.agentModel, messages, tools, onExchange }),
-      (r) => ({
-        summary: r.toolCalls.length ? `Next: ${r.toolCalls.map((c) => c.name).join(", ")}` : `Finish: ${r.message.content.trim().slice(0, 200)}`,
-        output: r.toolCalls.length ? r.toolCalls : r.message.content,
-      })
-    );
+    const { message, toolCalls } = await decideNextStep(run, messages, tools, turn);
     messages.push(message);
-    if (toolCalls.length === 0) {
-      const text = message.content.trim();
-      return { stopReason: "completed", question: text.endsWith("?") ? text.slice(0, 300) : null };
-    }
+    const isFinished = toolCalls.length === 0;
+    if (isFinished) return { stopReason: "completed", question: questionIn(message.content) };
 
-    // Act and observe.
     for (const call of toolCalls) {
       const { reason, ...args } = call.arguments;
       const key = callKey(call.name, args);
-      const times = (calls.get(key) ?? 0) + 1;
-      calls.set(key, times);
+      const times = (timesCalled.get(key) ?? 0) + 1;
+      timesCalled.set(key, times);
+
+      // The same call for the third time: the model is stuck.
       if (times > 2) {
         await run.guard("repetition", `${call.name} was called ${times} times with the same arguments: stopping`);
         return { stopReason: "repetition", question: null };
       }
+
+      // Act: run the tool. A second identical call is refused, and the model is told why.
       let output: Record<string, unknown>;
       if (times === 2) {
-        output = { error: "You already made this exact call. Use its result, change the arguments, or finish." };
         await run.guard("repeated-call", `Refused a repeated ${call.name} call`, { name: call.name, args });
+        output = { error: "You already made this exact call. Use its result, change the arguments, or finish." };
       } else {
-        ({ output } = await run.tool(call.name, args, "model", typeof reason === "string" ? reason : undefined));
+        const result = await run.tool(call.name, args, "model", typeof reason === "string" ? reason : undefined);
+        output = result.output;
       }
+
+      // Observe: the result joins the history, so the model reads it on the next turn.
       messages.push({ role: "tool", tool_name: call.name, content: JSON.stringify(output) });
     }
   }
+
   await run.guard("step_limit", `Step limit (${config.agentMaxSteps}) reached: answering with what was found so far`);
   return { stopReason: "step_limit", question: null };
 };
+
+const firstMessages = (run: TonightRun): ChatMessage[] => {
+  const request = requestBlock(run.request);
+  return [
+    { role: "system", content: reactSystemPrompt(new Date().getFullYear()) },
+    { role: "user", content: run.tasteOnly ? `${request}\n${REACT_TASTE_ONLY_NOTE}` : request },
+  ];
+};
+
+const decideNextStep = (run: TonightRun, messages: ChatMessage[], tools: ToolSpec[], turn: number) =>
+  run.askWithTools({
+    name: "decide",
+    reason: `Turn ${turn} of at most ${config.agentMaxSteps}`,
+    messages,
+    tools,
+    describe: ({ message, toolCalls }) => {
+      if (toolCalls.length === 0) {
+        return { summary: `Finish: ${message.content.trim().slice(0, 200)}`, output: message.content };
+      }
+      return { summary: `Next: ${toolCalls.map((call) => call.name).join(", ")}`, output: toolCalls };
+    },
+  });
+
+/** The model may finish with a question to the user instead of a statement. */
+const questionIn = (content: string): string | null => {
+  const text = content.trim();
+  return text.endsWith("?") ? text.slice(0, 300) : null;
+};
+
+/**
+ * Every tool gets a `reason` argument for the loop: small models return tool calls without any
+ * text, so this is where the "Reason" of ReAct becomes visible. It is removed before the call.
+ */
+export const withReason = (specs: ToolSpec[]): ToolSpec[] =>
+  specs.map((spec) => {
+    const original = spec.function.parameters as { properties: object; required: string[] };
+    const parameters = {
+      ...original,
+      properties: { reason: { type: "string", description: "Why this step, in a few words" }, ...original.properties },
+      required: ["reason", ...original.required],
+    };
+    return { ...spec, function: { ...spec.function, parameters } };
+  });

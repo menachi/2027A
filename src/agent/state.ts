@@ -15,17 +15,20 @@ export interface ReviewNote {
   matchesFocus?: "yes" | "partly" | "no" | "unknown";
 }
 
-/** Why a movie doesn't pass the filter, or null when it does. */
+/** Why a movie doesn't pass the filter, or null when it does. An unknown year or rating never passes. */
 export const filterMismatch = (movie: AgentMovie, filter: MovieFilter): string | null => {
-  if (filter.genre && movie.genre !== filter.genre) return `genre is ${movie.genre ?? "unknown"}, not ${filter.genre}`;
-  if (filter.year_min !== undefined && !(movie.year !== undefined && movie.year >= filter.year_min)) {
-    return `year ${movie.year ?? "unknown"} is before ${filter.year_min}`;
+  const { genre, year, averageRating } = movie;
+  if (filter.genre && genre !== filter.genre) {
+    return `genre is ${genre ?? "unknown"}, not ${filter.genre}`;
   }
-  if (filter.year_max !== undefined && !(movie.year !== undefined && movie.year <= filter.year_max)) {
-    return `year ${movie.year ?? "unknown"} is after ${filter.year_max}`;
+  if (filter.year_min !== undefined && (year === undefined || year < filter.year_min)) {
+    return `year ${year ?? "unknown"} is before ${filter.year_min}`;
   }
-  if (filter.min_rating !== undefined && !(movie.averageRating !== null && movie.averageRating >= filter.min_rating)) {
-    return `rating ${movie.averageRating ?? "unknown"} is under ${filter.min_rating}`;
+  if (filter.year_max !== undefined && (year === undefined || year > filter.year_max)) {
+    return `year ${year ?? "unknown"} is after ${filter.year_max}`;
+  }
+  if (filter.min_rating !== undefined && (averageRating === null || averageRating < filter.min_rating)) {
+    return `rating ${averageRating ?? "unknown"} is under ${filter.min_rating}`;
   }
   return null;
 };
@@ -36,44 +39,56 @@ export const filterMismatch = (movie: AgentMovie, filter: MovieFilter): string |
  * was found, what the user has seen and the last filter, so they can't get out of step.
  */
 export class TonightState {
+  /** Every movie the tools found, by id. */
   readonly found = new Map<string, AgentMovie>();
-  private readonly scores = new Map<string, number>();
+  /** What the reviews said about the movies that were checked, by movie id. */
   readonly reviews = new Map<string, ReviewNote>();
-  // From get_watch_history; null until it was called.
+  /** From get_watch_history; null until it was called. */
   history: HistoryItem[] | null = null;
   taste: TasteProfile | null = null;
+  /** The last filter that was applied. */
   filter: MovieFilter = {};
+  private readonly scores = new Map<string, number>();
 
   /**
    * Adds one ranked result list. Lists of several searches are merged with Reciprocal Rank Fusion
    * (as in the hybrid search), so the best hits of every search come first.
    */
   addFound(movies: AgentMovie[]): void {
-    movies.forEach((movie, i) => {
+    movies.forEach((movie, index) => {
       const id = String(movie._id);
+      const rank = index + 1;
       if (!this.found.has(id)) this.found.set(id, movie);
-      this.scores.set(id, (this.scores.get(id) ?? 0) + 1 / (RRF_K + i + 1));
+      this.scores.set(id, this.scoreOf(movie) + 1 / (RRF_K + rank));
     });
   }
 
   hasSeen(movie: AgentMovie): boolean {
-    return this.history?.some((item) => item.movie._id === String(movie._id)) ?? false;
+    if (this.history === null) return false;
+    return this.history.some((item) => item.movie._id === String(movie._id));
   }
 
   /** Movies that can be recommended as far as the agent knows, best ranked first. */
   candidates(): AgentMovie[] {
-    const score = (m: AgentMovie) => this.scores.get(String(m._id)) ?? 0;
-    return [...this.found.values()].filter((m) => this.rejection(m) === null).sort((a, b) => score(b) - score(a));
+    return [...this.found.values()]
+      .filter((movie) => this.whyRejected(movie) === null)
+      .sort((a, b) => this.scoreOf(b) - this.scoreOf(a));
   }
 
   rejected(): { title: string; reason: string }[] {
-    return [...this.found.values()].flatMap((m) => {
-      const reason = this.rejection(m);
-      return reason ? [{ title: m.title, reason }] : [];
-    });
+    const rejected: { title: string; reason: string }[] = [];
+    for (const movie of this.found.values()) {
+      const reason = this.whyRejected(movie);
+      if (reason) rejected.push({ title: movie.title, reason });
+    }
+    return rejected;
   }
 
-  private rejection(movie: AgentMovie): string | null {
+  private scoreOf(movie: AgentMovie): number {
+    return this.scores.get(String(movie._id)) ?? 0;
+  }
+
+  private whyRejected(movie: AgentMovie): string | null {
     if (this.hasSeen(movie)) return "already seen";
     const note = this.reviews.get(String(movie._id));
     if (note?.matchesFocus === "no") return `reviews say it isn't "${note.focus}"`;

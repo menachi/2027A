@@ -3,123 +3,169 @@
  * model scores numbered candidates, so it can't recommend a movie that isn't in the catalog, and
  * the code (not the prompt) makes sure no movie the user has seen gets through.
  */
-import config from "../config";
 import { LlmBadResponseError } from "../llm/errors";
-import { generateJson, type LlmExchange } from "../llm/ollama.client";
 import { getWatchHistory } from "../services/watchHistory.service";
 import { ANSWER_SYSTEM_PROMPT, TARGET_PICKS, answerSchema, buildAnswerPrompt } from "./prompts";
-import { jsonAttributes, type TonightRun } from "./run";
+import type { TonightRun } from "./run";
 import type { AgentMovie, Pick, TonightResult } from "./types";
 
 export const MAX_ANSWER_CANDIDATES = 8;
 const MIN_REQUEST_FIT = 3;
 
+/** The model's judgement of one candidate. */
+interface Decision {
+  movie: number; // the candidate's number in the prompt, from 1
+  reason: string;
+  requestFit: number;
+  tasteFit: number;
+}
+
 export interface AnswerOutput {
-  decisions: { movie: number; reason: string; requestFit: number; tasteFit: number }[];
+  decisions: Decision[];
   question: string | null;
 }
+
+type Answer = Omit<TonightResult, "strategy" | "request" | "steps" | "stopReason" | "usage" | "model">;
+
+/** `strategyQuestion`: what the strategy itself wants to ask when it found nothing to recommend. */
+export const composeAnswer = async (run: TonightRun, strategyQuestion: string | null = null): Promise<Answer> => {
+  const historyWasForgotten = run.state.history === null && run.state.found.size > 0;
+  if (historyWasForgotten) await hideSeenMovies(run);
+
+  const candidates = answerCandidates(run);
+  if (candidates.length === 0) return noPicks(whyNoCandidates(run), strategyQuestion);
+
+  const { decisions, question } = await scoreCandidates(run, candidates);
+  const picks = choosePicks(decisions, candidates);
+
+  // A question is only worth asking when there is room for more picks.
+  const questionToAsk = picks.length < TARGET_PICKS ? (question ?? strategyQuestion) : null;
+  if (picks.length === 0) return noPicks("None of the movies I found really fits this request.", questionToAsk);
+  return { outcome: "recommendations", message: picksMessage(run, picks.length), picks, question: questionToAsk };
+};
+
+/**
+ * Safety net: the strategy never looked at the history, so the code does, and hides what was seen.
+ * It is recorded, so the evals still see that the strategy forgot.
+ */
+const hideSeenMovies = async (run: TonightRun): Promise<void> => {
+  const { state } = run;
+  const history = await getWatchHistory(run.userId);
+  const before = state.candidates().length;
+  state.history = history;
+  const hidden = before - state.candidates().length;
+
+  const seenTitles = state.rejected().filter((movie) => movie.reason === "already seen").map((movie) => movie.title);
+  await run.guard("seen-movies-guard", `get_watch_history was never called; the code hid ${hidden} already seen`, { hidden: seenTitles });
+};
+
+/** Candidates for the answer: the ones whose reviews were checked first, then in found order. */
+export const answerCandidates = (run: TonightRun): AgentMovie[] => {
+  const candidates = run.state.candidates();
+  const wasChecked = (movie: AgentMovie) => run.state.reviews.has(String(movie._id));
+  const checked = candidates.filter((movie) => wasChecked(movie));
+  const unchecked = candidates.filter((movie) => !wasChecked(movie));
+  return [...checked, ...unchecked].slice(0, MAX_ANSWER_CANDIDATES);
+};
+
+// ---------- the model scores ----------
+
+const scoreCandidates = (run: TonightRun, candidates: AgentMovie[]): Promise<AnswerOutput> => {
+  const { taste, filter, reviews } = run.state;
+  const titleOf = (decision: Decision) => candidates[decision.movie - 1].title;
+
+  return run.askJson({
+    name: "answer",
+    reason: "Pick from the candidates that are left",
+    system: ANSWER_SYSTEM_PROMPT,
+    user: buildAnswerPrompt({ request: run.request, taste, filter, candidates, reviews }),
+    schema: answerSchema(candidates.length),
+    validate: (value) => validateAnswer(value, candidates.length, run.tasteOnly),
+    describe: ({ decisions }) => {
+      const scores = decisions.map((d) => `${titleOf(d)} ${d.requestFit}/${d.tasteFit}`);
+      return {
+        summary: `Scored ${decisions.length}: ${scores.join(", ")} (request/taste)`,
+        output: decisions.map((d) => ({ title: titleOf(d), requestFit: d.requestFit, tasteFit: d.tasteFit, reason: d.reason })),
+      };
+    },
+  });
+};
 
 /**
  * Checks the model's JSON. Unknown and repeated movie numbers are dropped. `tasteOnly`: the user
  * left the request empty, so it is open whatever the model says.
  */
 export const validateAnswer = (value: unknown, candidateCount: number, tasteOnly = false): AnswerOutput => {
-  const { open_request: open, decisions, question } = (value ?? {}) as Record<string, unknown>;
-  if (!Array.isArray(decisions)) throw new LlmBadResponseError('LLM output field "decisions" must be an array');
-  const seen = new Set<number>();
-  const valid: AnswerOutput["decisions"] = [];
-  for (const d of decisions) {
-    const { movie, reason, request_fit: requestFit, taste_fit: tasteFit } = (d ?? {}) as Record<string, unknown>;
-    if (typeof movie !== "number" || !Number.isInteger(movie) || movie < 1 || movie > candidateCount || seen.has(movie)) continue;
-    if (typeof reason !== "string" || !reason.trim() || typeof requestFit !== "number" || typeof tasteFit !== "number") continue;
-    seen.add(movie);
-    // An open request ("something I'd like") is fulfilled by the user's taste alone.
-    valid.push({ movie, reason: reason.trim(), requestFit: tasteOnly || open === true ? tasteFit : requestFit, tasteFit });
+  const reply = (value ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(reply.decisions)) throw new LlmBadResponseError('LLM output field "decisions" must be an array');
+
+  // An open request ("something I'd like") is fulfilled by the user's taste alone.
+  const isOpenRequest = tasteOnly || reply.open_request === true;
+  const decisions = new Map<number, Decision>();
+  for (const item of reply.decisions) {
+    const decision = parseDecision(item, candidateCount);
+    if (!decision || decisions.has(decision.movie)) continue;
+    if (isOpenRequest) decision.requestFit = decision.tasteFit;
+    decisions.set(decision.movie, decision);
   }
-  if (valid.length === 0) throw new LlmBadResponseError("LLM judged none of the candidates");
-  return { decisions: valid, question: typeof question === "string" && question.trim() ? question.trim() : null };
+  if (decisions.size === 0) throw new LlmBadResponseError("LLM judged none of the candidates");
+
+  const question = typeof reply.question === "string" ? reply.question.trim() : "";
+  return { decisions: [...decisions.values()], question: question || null };
 };
 
-/** Candidates for the answer: the ones whose reviews were checked first, then in found order. */
-export const answerCandidates = (run: TonightRun): AgentMovie[] => {
-  const all = run.state.candidates();
-  const checked = (m: AgentMovie) => run.state.reviews.has(String(m._id));
-  return [...all.filter(checked), ...all.filter((m) => !checked(m))].slice(0, MAX_ANSWER_CANDIDATES);
+/** One decision, or null when it can't be used. */
+const parseDecision = (value: unknown, candidateCount: number): Decision | null => {
+  const { movie, reason, request_fit: requestFit, taste_fit: tasteFit } = (value ?? {}) as Record<string, unknown>;
+  if (typeof movie !== "number" || !Number.isInteger(movie) || movie < 1 || movie > candidateCount) return null;
+  if (typeof reason !== "string" || !reason.trim()) return null;
+  if (typeof requestFit !== "number" || typeof tasteFit !== "number") return null;
+  return { movie, reason: reason.trim(), requestFit, tasteFit };
 };
 
-type Answer = Omit<TonightResult, "strategy" | "request" | "steps" | "stopReason" | "usage" | "model">;
+// ---------- the code picks ----------
 
-const noPicks = (question: string | null, message: string): Answer => ({
+const choosePicks = (decisions: Decision[], candidates: AgentMovie[]): Pick[] => {
+  // What was asked for tonight counts double; the usual taste decides between similar fits.
+  const score = (d: Decision) => 2 * d.requestFit + d.tasteFit;
+  return decisions
+    .filter((d) => d.requestFit >= MIN_REQUEST_FIT)
+    .sort((a, b) => score(b) - score(a) || a.movie - b.movie)
+    .slice(0, TARGET_PICKS)
+    .map((d) => toPick(d, candidates[d.movie - 1]));
+};
+
+const toPick = ({ reason, requestFit, tasteFit }: Decision, movie: AgentMovie): Pick => ({
+  _id: String(movie._id),
+  title: movie.title,
+  year: movie.year,
+  genre: movie.genre,
+  averageRating: movie.averageRating,
+  reason,
+  requestFit,
+  tasteFit,
+});
+
+// ---------- the message to the user ----------
+
+const noPicks = (message: string, question: string | null): Answer => ({
   outcome: question ? "question" : "none",
   message,
   picks: [],
   question,
 });
 
-/** `question`: what the strategy itself wants to ask when it found nothing to recommend. */
-export const composeAnswer = async (run: TonightRun, question: string | null = null): Promise<Answer> => {
-  const { state } = run;
+const whyNoCandidates = ({ state }: TonightRun): string => {
+  const allSeen = state.found.size > 0 && state.rejected().every((movie) => movie.reason === "already seen");
+  return allSeen ? "You have already seen every movie I found for this." : "I found no movie in the catalog that fits this request.";
+};
 
-  // Safety net: if the strategy never looked at the history, the code does, and hides what was
-  // seen. It is recorded, so the evals still see that the strategy forgot.
-  if (state.history === null && state.found.size > 0) {
-    const history = await getWatchHistory(run.userId);
-    const before = state.candidates().length;
-    state.history = history;
-    const hidden = before - state.candidates().length;
-    await run.guard("seen-movies-guard", `get_watch_history was never called; the code hid ${hidden} already seen`, {
-      hidden: state.rejected().filter((r) => r.reason === "already seen").map((r) => r.title),
-    });
-  }
-
-  const candidates = answerCandidates(run);
-  if (candidates.length === 0) {
-    const allSeen = state.found.size > 0 && state.rejected().every((r) => r.reason === "already seen");
-    return noPicks(
-      question,
-      allSeen ? "You have already seen every movie I found for this." : "I found no movie in the catalog that fits this request."
-    );
-  }
-
-  const output = await run.llm<AnswerOutput, LlmExchange>(
-    { name: "answer", decidedBy: "code", reason: "Pick from the candidates that are left" },
-    jsonAttributes,
-    (onExchange) =>
-      generateJson({
-        model: config.agentModel,
-        system: ANSWER_SYSTEM_PROMPT,
-        user: buildAnswerPrompt({ request: run.request, taste: state.taste, filter: state.filter, candidates, reviews: state.reviews }),
-        schema: answerSchema(candidates.length),
-        validate: (value) => validateAnswer(value, candidates.length, run.tasteOnly),
-        onExchange,
-      }),
-    (o) => ({
-      summary: `Scored ${o.decisions.length}: ${o.decisions.map((d) => `${candidates[d.movie - 1].title} ${d.requestFit}/${d.tasteFit}`).join(", ")} (request/taste)`,
-      output: o.decisions.map((d) => ({ title: candidates[d.movie - 1].title, requestFit: d.requestFit, tasteFit: d.tasteFit, reason: d.reason })),
-    })
-  );
-
-  const picks: Pick[] = output.decisions
-    .filter((d) => d.requestFit >= MIN_REQUEST_FIT)
-    // What was asked for tonight counts double; the usual taste decides between similar fits.
-    .sort((a, b) => 2 * b.requestFit + b.tasteFit - (2 * a.requestFit + a.tasteFit) || a.movie - b.movie)
-    .slice(0, TARGET_PICKS)
-    .map(({ movie, reason, requestFit, tasteFit }) => {
-      const m = candidates[movie - 1];
-      return { _id: String(m._id), title: m.title, year: m.year, genre: m.genre, averageRating: m.averageRating, reason, requestFit, tasteFit };
-    });
-  const ask = picks.length < TARGET_PICKS ? (output.question ?? question) : null;
-  if (picks.length === 0) return noPicks(ask, "None of the movies I found really fits this request.");
+const picksMessage = (run: TonightRun, count: number): string => {
   // Taste alone, but nothing is known about it yet: say so instead of pretending.
-  const noTaste = run.tasteOnly && !state.taste?.rated;
-  return {
-    outcome: "recommendations",
-    message: noTaste
-      ? "I don't know your taste yet, so these are general picks. Rate a few movies in your diary to get personal ones."
-      : picks.length === TARGET_PICKS
-        ? `Here are ${TARGET_PICKS} movies for tonight.`
-        : `Only ${picks.length} movie${picks.length === 1 ? "" : "s"} you haven't seen fit${picks.length === 1 ? "s" : ""} this request.`,
-    picks,
-    question: ask,
-  };
+  const tasteIsUnknown = !run.state.taste?.rated;
+  if (run.tasteOnly && tasteIsUnknown) {
+    return "I don't know your taste yet, so these are general picks. Rate a few movies in your diary to get personal ones.";
+  }
+  if (count === TARGET_PICKS) return `Here are ${TARGET_PICKS} movies for tonight.`;
+  return count === 1 ? "Only 1 movie you haven't seen fits this request." : `Only ${count} movies you haven't seen fit this request.`;
 };

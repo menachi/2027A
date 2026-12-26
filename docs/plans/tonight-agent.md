@@ -9,7 +9,7 @@ Recommend up to 3 unseen movies from our catalog for a free-text request ("Like 
 - `buildTasteProfile` turns it into liked / disliked genres, directors and movies (4-5 = liked, 1-2 = disliked). It is plain code, no LLM. Genre averages are shrunk towards the user's mean, so one 5-star movie doesn't outrank five 4.5s.
 
 ## The tools
-Four read-only tools, one job each, shared by all three implementations (`src/agent/tools.ts`):
+Four read-only tools, one job each, shared by all three implementations (`src/agent/tools.ts`, one file each in `src/agent/tools/`):
 
 | Tool | Wraps | Job |
 |---|---|---|

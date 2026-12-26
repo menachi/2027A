@@ -1,3 +1,8 @@
+/**
+ * Everything the recommender says to the model: system prompts, JSON schemas, and how the request,
+ * the taste and the candidates are written as text. In the order of use: workflow, ReAct,
+ * Plan-and-Execute, and the final answer that all three share.
+ */
 import type { TasteProfile } from "../services/watchHistory.service";
 import type { MovieFilter, ReviewNote } from "./state";
 import type { AgentMovie } from "./types";
@@ -190,32 +195,47 @@ export const answerSchema = (candidateCount: number) => ({
   required: ["open_request", "decisions", "question"],
 });
 
-const names = (groups: { name: string }[]) => groups.map((g) => g.name).join(", ");
+const names = (groups: { name: string }[]) => groups.map((group) => group.name).join(", ");
 
 export const renderTaste = (taste: TasteProfile | null): string => {
   if (!taste || taste.rated === 0) return "<taste>unknown</taste>";
-  const lines = [
-    taste.likedGenres.length ? `Likes genres: ${names(taste.likedGenres)}` : null,
-    taste.dislikedGenres.length ? `Dislikes genres: ${names(taste.dislikedGenres)}` : null,
-    taste.likedDirectors.length ? `Likes directors: ${names(taste.likedDirectors)}` : null,
-    taste.likedMovies.length ? `Liked movies: ${taste.likedMovies.join(", ")}` : null,
-    taste.dislikedMovies.length ? `Disliked movies: ${taste.dislikedMovies.join(", ")}` : null,
-  ].filter((line) => line !== null);
+  const { likedGenres, dislikedGenres, likedDirectors, likedMovies, dislikedMovies } = taste;
+
+  const lines: string[] = [];
+  if (likedGenres.length > 0) lines.push(`Likes genres: ${names(likedGenres)}`);
+  if (dislikedGenres.length > 0) lines.push(`Dislikes genres: ${names(dislikedGenres)}`);
+  if (likedDirectors.length > 0) lines.push(`Likes directors: ${names(likedDirectors)}`);
+  if (likedMovies.length > 0) lines.push(`Liked movies: ${likedMovies.join(", ")}`);
+  if (dislikedMovies.length > 0) lines.push(`Disliked movies: ${dislikedMovies.join(", ")}`);
+
   return `<taste>\n${lines.map(clean).join("\n") || "no clear preference"}\n</taste>`;
 };
 
 /** A search query made of what the user likes, for requests that name no theme. */
 export const tasteQuery = (taste: TasteProfile | null): string => {
-  const genres = taste?.likedGenres.slice(0, 3).map((g) => g.name) ?? [];
-  const movies = taste?.likedMovies.slice(0, 3) ?? [];
-  if (genres.length === 0 && movies.length === 0) return "a highly praised, crowd-pleasing movie";
-  return clean([genres.join(", "), movies.length ? `movies like ${movies.join(", ")}` : ""].filter(Boolean).join(" "));
+  const genres = taste ? names(taste.likedGenres.slice(0, 3)) : "";
+  const movies = taste ? taste.likedMovies.slice(0, 3).join(", ") : "";
+  if (!genres && !movies) return "a highly praised, crowd-pleasing movie";
+  if (!movies) return clean(genres);
+  return clean(`${genres} movies like ${movies}`);
 };
 
-const renderFilter = (filter: MovieFilter) =>
-  Object.entries(filter)
-    .map(([key, value]) => `${key} ${value}`)
-    .join(", ");
+/** One candidate in the answer prompt: number and title, genre and rating, plot, review check. */
+const renderCandidate = (movie: AgentMovie, number: number, note: ReviewNote | undefined): string => {
+  const title = movie.year ? `${movie.title} (${movie.year})` : movie.title;
+  const facts: string[] = [];
+  if (movie.genre) facts.push(movie.genre);
+  if (movie.averageRating !== null) facts.push(`viewers' rating ${movie.averageRating}/5`);
+
+  const lines = [`[${number}] ${clean(title)}`];
+  if (facts.length > 0) lines.push(facts.join(", "));
+  if (movie.description) lines.push(clean(movie.description));
+  if (note) {
+    const focus = note.focus ? ` on "${note.focus}" (${note.matchesFocus})` : "";
+    lines.push(clean(`Reviews${focus}: ${note.summary}`));
+  }
+  return lines.filter((line) => line !== "").join("\n");
+};
 
 export const buildAnswerPrompt = (input: {
   request: string;
@@ -224,21 +244,12 @@ export const buildAnswerPrompt = (input: {
   candidates: AgentMovie[];
   reviews: Map<string, ReviewNote>;
 }): string => {
-  const movies = input.candidates.map((m, i) => {
-    const lines = [`[${i + 1}] ${clean(m.year ? `${m.title} (${m.year})` : m.title)}`];
-    lines.push([m.genre, m.averageRating !== null ? `viewers' rating ${m.averageRating}/5` : null].filter(Boolean).join(", "));
-    if (m.description) lines.push(clean(m.description));
-    const note = input.reviews.get(String(m._id));
-    if (note) lines.push(clean(`Reviews${note.focus ? ` on "${note.focus}" (${note.matchesFocus})` : ""}: ${note.summary}`));
-    return lines.filter(Boolean).join("\n");
-  });
-  const filter = renderFilter(input.filter);
-  return [
-    requestBlock(input.request),
-    renderTaste(input.taste),
-    filter ? `All candidates already match: ${filter}.` : null,
-    `<movies>\n${movies.join("\n\n")}\n</movies>`,
-  ]
-    .filter(Boolean)
-    .join("\n");
+  const { request, taste, filter, candidates, reviews } = input;
+  const limits = Object.entries(filter).map(([name, value]) => `${name} ${value}`);
+  const movies = candidates.map((movie, i) => renderCandidate(movie, i + 1, reviews.get(String(movie._id))));
+
+  const parts = [requestBlock(request), renderTaste(taste)];
+  if (limits.length > 0) parts.push(`All candidates already match: ${limits.join(", ")}.`);
+  parts.push(`<movies>\n${movies.join("\n\n")}\n</movies>`);
+  return parts.join("\n");
 };

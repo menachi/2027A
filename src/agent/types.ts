@@ -19,6 +19,13 @@ export interface AgentMovie {
 
 export type StopReason = "completed" | "step_limit" | "repetition" | "token_limit" | "time_limit";
 
+/** How a strategy ended. The candidates it collected are in the run's state. */
+export interface StrategyResult {
+  stopReason: StopReason;
+  // What the model itself asked the user (only the ReAct agent can do that).
+  question: string | null;
+}
+
 /** One line of the trajectory: a model call, a tool call, or a check made by code. */
 export interface TrajectoryStep {
   index: number;
