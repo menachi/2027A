@@ -59,9 +59,11 @@ const readFilter = async (args: ToolArgs): Promise<MovieFilter> => {
   const yearMin = optionalNumber(args.year_min, "year_min", 1880, 2100);
   const yearMax = optionalNumber(args.year_max, "year_max", 1880, 2100);
   const minRating = optionalNumber(args.min_rating, "min_rating", 1, 5);
+  const maxMinutes = optionalNumber(args.max_minutes, "max_minutes", 1, 1000);
   if (yearMin !== undefined) filter.year_min = yearMin;
   if (yearMax !== undefined) filter.year_max = yearMax;
   if (minRating !== undefined) filter.min_rating = minRating;
+  if (maxMinutes !== undefined) filter.max_minutes = maxMinutes;
 
   if (Object.keys(filter).length === 0) {
     throw new ToolInputError("Give at least one of genre, year_min, year_max or min_rating.");
@@ -87,7 +89,7 @@ const unseenCatalogMatches = async (filter: MovieFilter, state: TonightState): P
 
   const newMovies = await withRatings(docs.filter((doc) => !state.found.has(String(doc._id))));
   return newMovies
-    // The rating isn't stored on the movie, so min_rating is checked here.
+    // The rating isn't stored on the movie, so min_rating is checked here (and max_minutes with it).
     .filter((movie) => filterMismatch(movie, filter) === null && !state.hasSeen(movie))
     .sort((a, b) => (b.averageRating ?? 0) - (a.averageRating ?? 0))
     .slice(0, MAX_CATALOG_MATCHES);

@@ -5,7 +5,7 @@
  *
  * Additive and idempotent: it inserts what is missing and fills movie fields that are empty,
  * but never deletes anything or overwrites a value that is already set, unless --refresh is
- * given: then the seed movies' director, genre, description, plot and cast are overwritten
+ * given: then the seed movies' director, genre, runtime, description, plot and cast are overwritten
  * with the data set's values (reviews and other movies are still never touched).
  *
  * The MovieLens part (scripts/seed-movielens.ts) adds ~400 movies and 100 viewers with their real
@@ -26,15 +26,19 @@ import WatchEntry from "../src/models/watchEntry.model";
 import { hashPassword } from "../src/utils/password";
 import { BULK_MOVIE_TITLE, BULK_TOTAL_REVIEWS, generateBulkReviews } from "./seed-bulk";
 import { MOVIELENS_MOVIES, MOVIELENS_VIEWERS } from "./seed-movielens";
+import RUNTIMES_FILE from "./seed-catalog/runtimes.json";
 import { SEED_DIARIES, SEED_MOVIES, SEED_PASSWORD, SEED_USERS } from "./seed-data";
 
 const MONGO_URI = config.mongoUri;
 
+// Wikipedia article -> length in minutes (Wikidata, see scripts/movielens/runtimes.py).
+const RUNTIMES: Record<string, number | undefined> = RUNTIMES_FILE;
+
 // Movie fields the seed may fill in on an existing movie when they are empty.
-const FILLABLE_FIELDS = ["director", "genre", "description", "plot", "cast"] as const;
+const FILLABLE_FIELDS = ["director", "genre", "runtime", "description", "plot", "cast"] as const;
 const REFRESH = process.argv.includes("--refresh");
 
-const ALL_MOVIES = [...SEED_MOVIES, ...MOVIELENS_MOVIES.map((m) => ({ ...m, reviews: [] }))];
+const ALL_MOVIES = [...SEED_MOVIES, ...MOVIELENS_MOVIES.map((m) => ({ ...m, reviews: [] }))].map((m) => ({ ...m, runtime: RUNTIMES[m.source] }));
 
 const isEmpty = (value: unknown) => value == null || value === "" || (Array.isArray(value) && value.length === 0);
 

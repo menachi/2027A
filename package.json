@@ -26,12 +26,16 @@
     "eval": "evals/.venv/bin/deepeval test run evals; status=$?; evals/.venv/bin/python evals/report.py --no-open; exit $status",
     "eval:search": "evals/.venv/bin/deepeval test run evals/test_movie_search.py; status=$?; evals/.venv/bin/python evals/report.py --no-open; exit $status",
     "eval:agent": "evals/.venv/bin/deepeval test run evals/test_tonight_agent.py; status=$?; evals/.venv/bin/python evals/report.py --no-open; exit $status",
+    "eval:night": "evals/.venv/bin/deepeval test run evals/test_movie_night.py; status=$?; evals/.venv/bin/python evals/report.py --no-open; exit $status",
     "eval:view": "evals/.venv/bin/python evals/report.py",
     "eval:view:cli": "evals/.venv/bin/python evals/view_run.py",
     "eval:compare": "evals/.venv/bin/python evals/compare_runs.py"
   },
   "license": "ISC",
   "dependencies": {
+    "@langchain/core": "^1.5.7",
+    "@langchain/langgraph": "^1.8.2",
+    "@langchain/langgraph-checkpoint-mongodb": "^2.0.0",
     "@langfuse/otel": "^6.2.0",
     "@langfuse/tracing": "^6.2.0",
     "@opentelemetry/api": "~1.9.0",
@@ -45,7 +49,8 @@
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.12.0",
     "swagger-jsdoc": "^6.3.0",
-    "swagger-ui-express": "^5.0.1"
+    "swagger-ui-express": "^5.0.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",

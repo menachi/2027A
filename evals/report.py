@@ -86,6 +86,7 @@ def build_catalog(runs):
     try:
         import metrics
         import test_judge_calibration as calibration
+        import test_movie_night as night_tests
         import test_movie_search as search_tests
         import test_review_summary as summary_tests
         import test_tonight_agent as tonight_tests
@@ -302,8 +303,30 @@ def build_catalog(runs):
                      "every request: pass@k and pass^k are in npm run eval:compare. The latest result shown is run 1.",
             "cases": cases})
 
+    # ---- Movie night: the same tasks against the four approaches ----
+    approaches = {
+        "single": ("One agent", "The baseline: one agent with every tool and every history."),
+        "sequential": ("Sequential chain", "Specialists in a fixed order, without a way back."),
+        "supervisor-code": ("Supervisor in code", "An if/else decides which specialist works next."),
+        "supervisor-llm": ("Supervisor with a model", "The model decides which specialist works next, among the allowed moves."),
+    }
+    night_groups = [{
+        "id": f"night-{approach}", "title": f"Movie night: {label}", "file": "test_movie_night.py",
+        "about": f"{how} Exact rules only, no judge. Every task is repeated: pass@k and pass^k are in "
+                 "npm run eval:compare. The latest result shown is run 1.",
+        "cases": [{
+            "name": f"night/{approach}/{case.id}",
+            "subtitle": f"{len(case.group)} people, up to {case.max_minutes} minutes",
+            "input": {"note": "A task written in the test, for: " + ", ".join(case.group), "query": case.request or "(no wish)"},
+            "output": {"kind": "generated", "note": f"POST /movie-night, approach {approach} (AGENT_MODEL). {how}"},
+            "exact": [list(c) for c in night_tests.RESULT_CHECKS + night_tests.PATH_CHECKS],
+            "judge": [{"metric": m["result_name"]} for m in [*night_tests.NIGHT_METRIC_SPECS, {"result_name": "Path rules"}]],
+            "latest": latest.get(f"night/{approach}/{case.id}/run1"),
+        } for case in night_tests.CASES],
+    } for approach, (label, how) in approaches.items()]
+
     return {
-        "metrics": specs + tonight_specs + [m for m in search_specs if m["result_name"] not in {x["result_name"] for x in specs}],
+        "metrics": specs + tonight_specs + night_tests.NIGHT_METRIC_SPECS + [m for m in search_specs if m["result_name"] not in {x["result_name"] for x in specs}],
         "groups": [
             {"id": "controlled", "title": "Controlled summaries", "file": "test_review_summary.py",
              "about": "Made-up movies with hand-written reviews, so the right sentiment is known and the model "
@@ -320,6 +343,7 @@ def build_catalog(runs):
              "cases": calib},
             *search_groups,
             *tonight_groups,
+            *night_groups,
             {"id": "search-calibration", "title": "Search: judge calibration", "file": "test_judge_calibration.py",
              "about": "Hand-written good and broken answers with a known verdict, for the search metrics. "
                       "Not saved in the runs (see the pytest output).",
@@ -562,7 +586,7 @@ function gridSection() {
 
 function caseCard(c) {
   const lines = String(c.input || "").split("\n").filter(Boolean);
-  const isTonight = c.name.startsWith("tonight/");
+  const isTonight = c.name.startsWith("tonight/") || c.name.startsWith("night/");
   const isSearch = c.name.startsWith("search/") || isTonight;
   const ctx = (title, items) => items && items.length
     ? h("details", {}, h("summary", {}, title + " (" + items.length + ")"), h("pre", {}, items.join("\n\n"))) : "";

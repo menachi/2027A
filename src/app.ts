@@ -4,6 +4,7 @@ import swaggerUi from "swagger-ui-express";
 import moviesRouter from "./routes/movies.routes";
 import authRouter from "./routes/auth.routes";
 import agentRouter from "./routes/agent.routes";
+import movieNightRouter from "./routes/movieNight.routes";
 import watchHistoryRouter from "./routes/watchHistory.routes";
 import swaggerSpec from "./swagger";
 import { LlmError } from "./llm/errors";
@@ -28,6 +29,7 @@ app.use("/auth", authRouter);
 app.use("/movies", moviesRouter);
 app.use("/watch-history", watchHistoryRouter);
 app.use("/agent", agentRouter);
+app.use("/movie-night", movieNightRouter);
 
 // Error handler (Express 5 forwards rejected async handlers here)
 const errorHandler: ErrorRequestHandler = (err, req, res, next) => {

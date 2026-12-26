@@ -34,6 +34,15 @@ const state = {
   tonight: {}, // strategy -> its last result for the current request
   tonightRunning: null, // { startedAt, strategy } while a recommendation is running
   tonightErrors: {}, // strategy -> error message
+  nightInfo: null, // GET /movie-night: approaches, agents, limits
+  nightFriends: [], // [{ id, name }] chosen for the movie night
+  nightFound: [], // people found by the search box
+  nights: {}, // approach -> its last run for the current task
+  nightErrors: {}, // approach -> error message
+  nightTask: null, // the task (as JSON) that `nights` belongs to
+  nightRunning: null, // { startedAt, approach } while a movie night is being planned
+  nightAnswering: null, // id of the run whose invite is being answered
+  invites: [],
   log: [],
 };
 
@@ -201,6 +210,11 @@ function clearSession() {
   state.diary = null;
   state.tonight = {};
   state.tonightErrors = {};
+  state.nights = {};
+  state.nightErrors = {};
+  state.nightFriends = [];
+  state.nightFound = [];
+  state.invites = [];
   localStorage.removeItem(REFRESH_KEY);
   renderAll();
 }
@@ -218,7 +232,7 @@ const handleAuth = run(async (event) => {
   form.reset();
   toast(action === "register" ? "Registered and logged in." : "Logged in.", "success");
   renderAll();
-  await loadDiary();
+  await Promise.all([loadDiary(), loadInvites()]);
 });
 
 const handleLogout = run(async () => {
@@ -239,6 +253,7 @@ function movieFromForm(form) {
     if (fields[key]?.trim()) movie[key] = fields[key].trim();
   }
   if (fields.year) movie.year = Number(fields.year);
+  if (fields.runtime) movie.runtime = Number(fields.runtime);
   const cast = parseCast(fields.cast ?? "");
   if (cast.length > 0) movie.cast = cast;
   return movie;
@@ -457,6 +472,114 @@ function updateTonightTimer() {
   }
 }
 
+// ---------- movie night (one agent / chain / supervisors) ----------
+
+const APPROACH_ORDER = ["single", "sequential", "supervisor-code", "supervisor-llm"];
+const MAX_FRIENDS = 3;
+
+async function loadNightInfo() {
+  state.nightInfo = await api("GET", "/movie-night");
+  renderNightAgents();
+}
+
+async function loadInvites() {
+  if (!state.user) return;
+  state.invites = await api("GET", "/movie-night/invites");
+  renderInvites();
+}
+
+let peopleSearchTimer = null;
+function handlePeopleInput(event) {
+  const q = event.target.value.trim();
+  clearTimeout(peopleSearchTimer);
+  // Waits until the typing pauses, so there isn't a request for every letter.
+  peopleSearchTimer = setTimeout(
+    run(async () => {
+      const found = q ? await api("GET", `/movie-night/people?q=${encodeURIComponent(q)}`) : [];
+      if ($("#night-people").value.trim() !== q) return; // an answer to an older search
+      state.nightFound = found;
+      renderNightPeople();
+    }),
+    250
+  );
+}
+
+function addFriend(person) {
+  state.nightFriends.push(person);
+  state.nightFound = [];
+  $("#night-people").value = "";
+  renderNightPeople();
+}
+
+function removeFriend(id) {
+  state.nightFriends = state.nightFriends.filter((friend) => friend.id !== id);
+  renderNightPeople();
+}
+
+const handleNight = run(async (event) => {
+  if (state.nightFriends.length === 0) {
+    toast("Add at least one friend first.");
+    return;
+  }
+  const form = new FormData(event.target);
+  const choice = form.get("approach");
+  const task = {
+    friendIds: state.nightFriends.map((friend) => friend.id),
+    request: String(form.get("request")).trim(),
+    maxMinutes: form.get("maxMinutes") ? Number(form.get("maxMinutes")) : null,
+  };
+  // Another task starts a new comparison; the same task adds to it.
+  const taskKey = JSON.stringify(task);
+  if (state.nightTask !== taskKey) state.nights = {};
+  state.nightTask = taskKey;
+  state.nightErrors = {};
+
+  const timer = setInterval(updateNightTimer, 250);
+  try {
+    // One after the other: they share one local model.
+    for (const approach of choice === "all" ? APPROACH_ORDER : [choice]) {
+      delete state.nights[approach];
+      state.nightRunning = { startedAt: Date.now(), approach };
+      renderNight();
+      try {
+        state.nights[approach] = await api("POST", "/movie-night", { approach, ...task });
+      } catch (err) {
+        if (!(err instanceof ApiError)) throw err;
+        state.nightErrors[approach] = err.message;
+      }
+    }
+  } finally {
+    clearInterval(timer);
+    state.nightRunning = null;
+    renderNight();
+  }
+});
+
+/** The user's yes or no: only a yes sends the invite. */
+const handleAnswer = (night, answer) =>
+  run(async () => {
+    state.nightAnswering = night.id;
+    renderNight();
+    try {
+      state.nights[night.approach] = await api("POST", `/movie-night/runs/${night.id}/answer`, { answer });
+      toast(answer === "yes" ? "Invite sent." : "Nothing was sent.", "success");
+      await loadInvites();
+    } finally {
+      state.nightAnswering = null;
+      renderNight();
+    }
+  });
+
+const approachName = (id) => state.nightInfo?.approaches.find((a) => a.id === id)?.name || id;
+
+function updateNightTimer() {
+  const el = $("#night-timer");
+  if (el && state.nightRunning) {
+    const seconds = ((Date.now() - state.nightRunning.startedAt) / 1000).toFixed(0);
+    el.textContent = `${approachName(state.nightRunning.approach)} is working… ${seconds}s`;
+  }
+}
+
 // ---------- summary ----------
 
 const handleSummarize = (refresh) =>
@@ -596,6 +719,7 @@ const fill = (el, ...nodes) => el.replaceChildren(...nodes.filter((node) => node
 function renderAll() {
   renderUser();
   renderTonight();
+  renderNight();
   renderDiary();
   renderTextSearch();
   renderSearch();
@@ -727,7 +851,7 @@ function renderMyWatch() {
 }
 
 const STEP_ICONS = { llm: "🧠", tool: "🔧", guard: "🛡️" };
-const DECIDED_BY = { code: "code", model: "model", plan: "plan" };
+const DECIDED_BY = { code: "code", model: "model", plan: "plan", user: "you" };
 const seconds = (ms) => (ms < 950 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
 
 function renderStep(step) {
@@ -863,6 +987,232 @@ function renderToolbox() {
         )
       )
     )
+  );
+}
+
+// ---------- movie night ----------
+
+function renderNight() {
+  const box = $("#night-result");
+  $("#night-form").querySelector("button[type=submit]").disabled = !state.user || state.nightRunning !== null;
+  renderNightPeople();
+  renderNightAgents();
+  renderInvites();
+  if (!state.user) {
+    box.replaceChildren(h("p", { class: "muted" }, "Log in to plan a movie night."));
+    return;
+  }
+  const running = state.nightRunning;
+  const done = APPROACH_ORDER.filter((a) => state.nights[a] || state.nightErrors[a]);
+  fill(
+    box,
+    running
+      ? h("p", { class: "loading" }, h("span", { class: "spinner" }), h("span", { id: "night-timer" }, `${approachName(running.approach)} is working… 0s`))
+      : null,
+    done.length
+      ? h(
+          "div",
+          { class: "tonight-runs" },
+          done.map((a) =>
+            state.nights[a]
+              ? renderNightResult(state.nights[a])
+              : h("article", { class: "tonight-run" }, h("h3", {}, approachName(a)), h("p", { class: "danger-text" }, state.nightErrors[a]))
+          )
+        )
+      : null
+  );
+}
+
+/** The chosen friends, and the search results that can be added. */
+function renderNightPeople() {
+  $("#night-people").disabled = !state.user || state.nightFriends.length >= MAX_FRIENDS;
+  const chosen = new Set(state.nightFriends.map((friend) => friend.id));
+  $("#night-found").replaceChildren(
+    ...state.nightFound
+      .filter((person) => !chosen.has(person.id))
+      .map((person) => h("button", { type: "button", class: "chip", onclick: () => addFriend(person) }, `+ ${person.name}`))
+  );
+  $("#night-friends").replaceChildren(
+    ...(state.user ? [h("span", { class: "chip chip-on" }, `${state.user.displayName || "You"} (you)`)] : []),
+    ...state.nightFriends.map((friend) =>
+      h("button", { type: "button", class: "chip chip-on", "aria-label": `Remove ${friend.name}`, onclick: () => removeFriend(friend.id) }, `${friend.name} ✕`)
+    )
+  );
+}
+
+function renderNightResult(night) {
+  const { usage, choice } = night;
+  const info = state.nightInfo?.approaches.find((a) => a.id === night.approach);
+  return h(
+    "article",
+    { class: "tonight-run" },
+    h("h3", {}, approachName(night.approach)),
+    info ? h("p", { class: "muted small" }, info.flow.join(" → ")) : null,
+    h(
+      "p",
+      { class: "badges" },
+      h("span", { class: "badge" }, seconds(usage.ms)),
+      h("span", { class: "badge" }, `${usage.llmCalls} model calls`),
+      h("span", { class: "badge" }, `${usage.toolCalls} tool calls`),
+      h("span", { class: "badge" }, `${usage.tokens} tokens`),
+      night.stopReason !== "completed" ? h("span", { class: "badge opinion-disliked" }, night.stopReason.replace("_", " ")) : null,
+      traceLink(night)
+    ),
+    h("p", { class: "summary-text" }, night.message),
+    choice ? renderNightChoice(choice) : null,
+    night.invite ? renderInviteDraft(night) : null,
+    h(
+      "details",
+      { open: true },
+      h("summary", {}, `The path: ${night.steps.length} steps`),
+      groupByAgent(night.steps).map(({ agent, steps }) =>
+        h(
+          "section",
+          { class: "agent-visit" },
+          h("h4", {}, h("span", { class: "badge agent-name" }, agent)),
+          h("ol", { class: "steps" }, steps.map(renderStep))
+        )
+      )
+    )
+  );
+}
+
+function renderNightChoice({ movie, reasons }) {
+  const facts = [movie.year, movie.genre, movie.runtime ? `${movie.runtime} min` : null].filter(Boolean);
+  return h(
+    "div",
+    {},
+    h(
+      "p",
+      {},
+      h("button", { type: "button", class: "link", onclick: openSearchHit(movie.id) }, movie.title),
+      h("span", { class: "muted small" }, facts.map((fact) => ` · ${fact}`).join(""))
+    ),
+    h(
+      "ul",
+      { class: "picks" },
+      reasons.map(({ name, reason, fit }) =>
+        h(
+          "li",
+          {},
+          h("strong", {}, name),
+          fit === null ? null : h("span", { class: "badge", title: "The evaluator's score for this person" }, `${fit}/5`),
+          h("div", { class: "small" }, reason)
+        )
+      )
+    )
+  );
+}
+
+/** The invite: with buttons while the run waits for the user's OK. */
+function renderInviteDraft(night) {
+  const waiting = night.status === "waiting_for_ok";
+  const busy = state.nightAnswering !== null;
+  const friends = night.people.slice(1).join(", ");
+  return h(
+    "div",
+    { class: "notice invite-draft" },
+    h("p", { class: "small muted" }, `Invite to ${friends}`),
+    h("p", {}, night.invite),
+    waiting
+      ? h(
+          "div",
+          { class: "row" },
+          h("button", { type: "button", disabled: busy, onclick: handleAnswer(night, "yes") }, "Send the invite"),
+          h("button", { type: "button", class: "secondary", disabled: busy, onclick: handleAnswer(night, "no") }, "Don't send")
+        )
+      : h("p", { class: "small" }, night.status === "sent" ? "✓ Sent" : "Not sent")
+  );
+}
+
+/** Steps in a row by the same agent are one visit to it. */
+function groupByAgent(steps) {
+  const visits = [];
+  for (const step of steps) {
+    if (visits.at(-1)?.agent !== step.agent) visits.push({ agent: step.agent, steps: [] });
+    visits.at(-1).steps.push(step);
+  }
+  return visits;
+}
+
+/** Every agent with its tools and what it sees, and what it cost in each implementation. */
+function renderNightAgents() {
+  const info = state.nightInfo;
+  if (!info) return;
+  // The taste agents have one row: "taste (Dana)" and "taste (Bob)" are copies of one agent.
+  const kind = (agent) => agent.replace(/ \(.*$/, "");
+  const cost = (approach, agent) => {
+    const night = state.nights[approach];
+    if (!night) return "–";
+    const parts = night.usage.agents.filter((a) => kind(a.agent) === kind(agent));
+    if (parts.length === 0) return "";
+    const sum = (field) => parts.reduce((total, part) => total + part[field], 0);
+    const tools = parts.flatMap((part) => part.toolCalls);
+    const perTool = [...new Set(tools)].map((tool) => `${tool} ${tools.filter((t) => t === tool).length}×`);
+    return [
+      h("div", {}, `${sum("llmCalls")} model calls`),
+      h("div", { class: "muted small" }, `${sum("tokens")} tokens`),
+      ...perTool.map((line) => h("div", { class: "small" }, h("code", {}, line))),
+    ];
+  };
+  const { limits } = info;
+  $("#night-agents-body").replaceChildren(
+    h(
+      "div",
+      { class: "table-scroll" },
+      h(
+        "table",
+        { class: "toolbox" },
+        h("thead", {}, h("tr", {}, h("th", {}, "Agent"), h("th", {}, "Sees → returns"), info.approaches.map((a) => h("th", { class: "num" }, a.name)))),
+        h(
+          "tbody",
+          {},
+          info.agents.map((a) =>
+            h(
+              "tr",
+              {},
+              h("td", {}, h("strong", {}, a.agent), a.tools.map((tool) => h("div", { class: "small" }, h("code", {}, tool)))),
+              h("td", { class: "small" }, a.sees, h("div", { class: "muted" }, `→ ${a.returns}`)),
+              info.approaches.map((approach) => h("td", { class: "num" }, cost(approach.id, a.agent)))
+            )
+          ),
+          h(
+            "tr",
+            {},
+            h("td", {}, h("strong", {}, "Who decides the next step")),
+            h(
+              "td",
+              { class: "small muted" },
+              `Limits, enforced by code: ${limits.maxRounds} supervisor rounds, ${limits.singleAgentSteps} steps for the single agent, ${limits.maxTokens} tokens, ${limits.timeLimitMs / 1000} s. Model: ${info.model}.`
+            ),
+            info.approaches.map((a) => h("td", { class: "small num", title: a.description }, a.whoDecides))
+          )
+        )
+      )
+    )
+  );
+}
+
+function renderInvites() {
+  const invites = state.user ? state.invites : [];
+  $("#night-invites-count").textContent = String(invites.length);
+  $("#night-invites-body").replaceChildren(
+    invites.length === 0
+      ? h("p", { class: "muted" }, "No invites yet.")
+      : h(
+          "ul",
+          { class: "diary-list" },
+          invites.map((invite) =>
+            h(
+              "li",
+              {},
+              h("span", { class: "muted small diary-date" }, new Date(invite.createdAt).toLocaleDateString()),
+              h("span", { class: "badge" }, invite.sentByMe ? `to ${invite.to.join(", ")}` : `from ${invite.from}`),
+              invite.movie ? h("button", { type: "button", class: "link", onclick: openSearchHit(invite.movie.id) }, invite.movie.title) : null,
+              h("span", { class: "small diary-note" }, invite.message)
+            )
+          )
+        )
   );
 }
 
@@ -1126,6 +1476,7 @@ function renderMovieInfo() {
         field("year", "Year", movie.year, { type: "number" }),
         field("director", "Director", movie.director),
         field("genre", "Genre", movie.genre),
+        field("runtime", "Length (minutes)", movie.runtime, { type: "number", min: 1, max: 1000 }),
         field("description", "Short description", movie.description, { type: "textarea" }),
         field("plot", "Plot (detailed)", movie.plot, { type: "textarea", rows: 10 }),
         field("cast", "Cast (one per line: Actor as Character)", castToText(movie.cast), { type: "textarea", rows: 8 }),
@@ -1151,7 +1502,7 @@ function renderMovieInfo() {
     return;
   }
 
-  const meta = [movie.director, movie.genre].filter(Boolean).join(" · ");
+  const meta = [movie.director, movie.genre, movie.runtime ? `${movie.runtime} min` : null].filter(Boolean).join(" · ");
   box.replaceChildren(
     h(
       "div",
@@ -1435,6 +1786,8 @@ async function init() {
   $("#clear-filter").addEventListener("click", handleClearFilter);
   $("#new-movie-form").addEventListener("submit", handleCreateMovie);
   $("#tonight-form").addEventListener("submit", handleTonight);
+  $("#night-form").addEventListener("submit", handleNight);
+  $("#night-people").addEventListener("input", handlePeopleInput);
   $("#text-form").addEventListener("submit", handleTextSearch);
   $("#search-form").addEventListener("submit", handleSearch);
   $("#hybrid-form").addEventListener("submit", handleHybridSearch);
@@ -1452,7 +1805,7 @@ async function init() {
     }
   }
   renderAll();
-  await Promise.all([run(loadMovies)(), run(loadToolbox)(), run(loadDiary)()]);
+  await Promise.all([run(loadMovies)(), run(loadToolbox)(), run(loadDiary)(), run(loadNightInfo)(), run(loadInvites)()]);
 }
 
 init();

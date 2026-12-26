@@ -12,6 +12,8 @@ export interface IMovie {
   year?: number;
   director?: string;
   genre?: string;
+  // Length in minutes.
+  runtime?: number;
   // Short logline shown in lists.
   description?: string;
   // Detailed plot summary (contains spoilers).
@@ -31,6 +33,7 @@ const movieSchema = new mongoose.Schema<IMovie>(
     year: { type: Number },
     director: { type: String, trim: true },
     genre: { type: String, trim: true },
+    runtime: { type: Number, min: 1, max: 1000 },
     description: { type: String, trim: true, maxlength: 1000 },
     plot: { type: String, trim: true, maxlength: 10000 },
     cast: {

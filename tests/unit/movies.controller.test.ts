@@ -17,6 +17,10 @@ jest.mock("../../src/models/review.model", () => ({
   __esModule: true,
   default: { deleteMany: jest.fn() },
 }));
+jest.mock("../../src/models/invite.model", () => ({
+  __esModule: true,
+  default: { deleteMany: jest.fn() },
+}));
 jest.mock("../../src/models/watchEntry.model", () => ({
   __esModule: true,
   default: { deleteMany: jest.fn() },
@@ -205,6 +209,7 @@ describe("updateMovie", () => {
           embeddingHash: "",
           director: "",
           genre: "",
+          runtime: "",
           description: "",
           plot: "",
           cast: "",

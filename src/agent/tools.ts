@@ -14,7 +14,7 @@ import type { Tool } from "./tools/shared";
 import { summarizeReviews } from "./tools/summarizeReviews";
 
 export { TOOL_INFO, listGenres, toolParameters, toolSpecs } from "./tools/definitions";
-export { ToolInputError, type ToolContext, type ToolResult } from "./tools/shared";
+export { ToolInputError, type Tool, type ToolContext, type ToolResult } from "./tools/shared";
 
 export const TOOLS: Record<ToolName, Tool> = {
   search_movies: searchMovies,

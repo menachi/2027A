@@ -69,6 +69,52 @@
         </details>
       </section>
 
+      <section id="night-panel" class="card">
+        <h2>🎟️ Movie night for a group</h2>
+        <p class="muted small">
+          One movie that nobody in the group has seen and everybody will like, and an invite that is sent only after
+          your OK. The same task in four implementations, from one agent to a team of agents.
+        </p>
+        <form id="night-form" class="stack">
+          <div>
+            <label for="night-people">Who is coming? <span class="muted">(you, and 1-3 friends)</span></label>
+            <input id="night-people" type="search" autocomplete="off" placeholder="Search by name" />
+            <div id="night-found" class="chips" aria-live="polite"></div>
+            <div id="night-friends" class="chips"></div>
+          </div>
+          <label for="night-request">Any special wish? <span class="muted">(optional)</span></label>
+          <input id="night-request" name="request" maxlength="500" placeholder="e.g. Something light and funny" />
+          <div class="row">
+            <label class="small">
+              Up to
+              <select name="maxMinutes" aria-label="Maximum length">
+                <option value="90">1.5 hours</option>
+                <option value="120" selected>2 hours</option>
+                <option value="150">2.5 hours</option>
+                <option value="">any length</option>
+              </select>
+            </label>
+            <select name="approach" aria-label="Implementation">
+              <option value="supervisor-code">Supervisor in code (A)</option>
+              <option value="supervisor-llm">Supervisor with a model (B)</option>
+              <option value="sequential">Sequential chain</option>
+              <option value="single">One agent (baseline)</option>
+              <option value="all">Compare all four</option>
+            </select>
+            <button type="submit">Plan the night</button>
+          </div>
+        </form>
+        <div id="night-result"></div>
+        <details id="night-agents" open>
+          <summary>The agents, what each one sees, and what it cost</summary>
+          <div id="night-agents-body"></div>
+        </details>
+        <details id="night-invites">
+          <summary>Invites (<span id="night-invites-count">0</span>)</summary>
+          <div id="night-invites-body"></div>
+        </details>
+      </section>
+
       <section id="diary-panel" class="card">
         <h2>📔 My movie diary</h2>
         <div id="diary-body"></div>
@@ -149,6 +195,7 @@
             <input name="year" type="number" placeholder="Year" />
             <input name="director" placeholder="Director" />
             <input name="genre" placeholder="Genre" />
+            <input name="runtime" type="number" min="1" max="1000" placeholder="Length (minutes)" />
             <textarea name="description" rows="2" placeholder="Short description"></textarea>
             <textarea name="plot" rows="4" placeholder="Plot (detailed, may contain spoilers)"></textarea>
             <textarea name="cast" rows="3" placeholder="Cast, one per line: Actor as Character"></textarea>

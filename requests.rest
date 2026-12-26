@@ -321,3 +321,42 @@ Authorization: Bearer {{login.response.body.accessToken}}
 ###
 GET http://localhost:3000/agent/runs/{{tonight.response.body.id}}
 Authorization: Bearer {{login.response.body.accessToken}}
+
+### ---------- Movie night for a group (lecture 8) ----------
+### The four approaches and the agents
+GET http://localhost:3000/movie-night
+
+### Find people by their public name
+# @name nightPeople
+GET http://localhost:3000/movie-night/people?q=bob
+Authorization: Bearer {{login.response.body.accessToken}}
+
+### Plan a night. approach: single | sequential | supervisor-code | supervisor-llm
+# @name night
+POST http://localhost:3000/movie-night
+Authorization: Bearer {{login.response.body.accessToken}}
+Content-Type: application/json
+
+{
+  "approach": "supervisor-code",
+  "friendIds": ["{{nightPeople.response.body.$[0].id}}"],
+  "request": "Something light and funny",
+  "maxMinutes": 120
+}
+
+### Answer the invite: "yes" sends it, "no" doesn't
+POST http://localhost:3000/movie-night/runs/{{night.response.body.id}}/answer
+Authorization: Bearer {{login.response.body.accessToken}}
+Content-Type: application/json
+
+{
+  "answer": "no"
+}
+
+### Invites I sent or got
+GET http://localhost:3000/movie-night/invites
+Authorization: Bearer {{login.response.body.accessToken}}
+
+### My past nights
+GET http://localhost:3000/movie-night/runs
+Authorization: Bearer {{login.response.body.accessToken}}

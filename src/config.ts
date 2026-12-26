@@ -63,6 +63,13 @@ const config = {
   agentMaxTokens: positiveNumber("AGENT_MAX_TOKENS", 60_000),
   agentTimeLimitMs: positiveNumber("AGENT_TIME_LIMIT_MS", 180_000),
 
+  // Group movie night (src/movieNight/): the same model, limits for the whole team of agents.
+  // Rounds = decisions of the supervisor; 7 allow three attempts to find a movie, and the invite.
+  nightMaxRounds: positiveNumber("NIGHT_MAX_ROUNDS", 7),
+  nightCandidateSteps: positiveNumber("NIGHT_CANDIDATE_STEPS", 5),
+  nightMaxTokens: positiveNumber("NIGHT_MAX_TOKENS", 100_000),
+  nightTimeLimitMs: positiveNumber("NIGHT_TIME_LIMIT_MS", 300_000),
+
   // Search tracing (OpenTelemetry -> self-hosted Langfuse, docker-compose.tracing.yml). Off unless
   // SEARCH_TRACE=true (npm run dev:trace); keys come from .env.tracing (npm run tracing:env).
   searchTrace: process.env.SEARCH_TRACE === "true",

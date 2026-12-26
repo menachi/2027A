@@ -17,8 +17,8 @@ import { chatWithTools, generateJson, type ChatMessage, type LlmStats, type Tool
 import { chatAttributes, errorMessage, generationAttributes, traced } from "../services/searchTrace";
 import { TASTE_ONLY_REQUEST } from "./prompts";
 import { TonightState } from "./state";
-import { TOOLS, ToolInputError, isToolName, type ToolContext } from "./tools";
-import { TOOL_NAMES, type ToolName, type TonightResult, type TrajectoryStep } from "./types";
+import { TOOLS, ToolInputError, type Tool, type ToolContext } from "./tools";
+import type { ToolName, TonightResult, TrajectoryStep } from "./types";
 
 type Tokens = { input: number; output: number };
 type Args = Record<string, unknown>;
@@ -64,7 +64,9 @@ export class TonightRun {
 
   constructor(
     request: string,
-    readonly userId: string
+    readonly userId: string,
+    // The movie night (lecture 8) gives each of its agents other tools.
+    private readonly tools: Record<string, Tool> = TOOLS
   ) {
     this.tasteOnly = request === "";
     this.request = request || TASTE_ONLY_REQUEST;
@@ -147,8 +149,10 @@ export class TonightRun {
       };
 
       try {
-        if (!isToolName(name)) throw new ToolInputError(`There is no tool "${name}". Tools: ${TOOL_NAMES.join(", ")}.`);
-        const { output, summary } = await TOOLS[name](args, context);
+        if (!Object.hasOwn(this.tools, name)) {
+          throw new ToolInputError(`There is no tool "${name}". Tools: ${Object.keys(this.tools).join(", ")}.`);
+        }
+        const { output, summary } = await this.tools[name](args, context);
         span.update({ output });
         this.record({ ...step, summary, output, ms: Date.now() - startedAt, tokens });
         return { output, ok: true };

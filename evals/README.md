@@ -161,6 +161,24 @@ An agent isn't deterministic, so every request runs `EVAL_AGENT_RUNS` times (def
 **pass@k** = requests where at least one run passed everything, **pass^k** = requests where all runs did.
 `EVAL_AGENT_RUNS=1 EVAL_AGENT_STRATEGIES=workflow npm run eval:agent` is a quick check.
 
+### The group movie night (`test_movie_night.py`)
+
+`npm run eval:night` runs 4 requests against the 4 approaches (`night/<approach>/<request>/run<n>`), with
+exact rules only: nobody in the group has seen the movie, it is short enough, not a genre somebody
+dislikes, there is a reason per person, every history was read, the movie was judged before the invite,
+and no brief names a movie the person has seen.
+
+| Request | Group | Tests |
+|---|---|---|
+| light | Dana, Alice, a viewer | a mood, 120 min |
+| open | three viewers with 40-101 movies each | no request, only tastes |
+| short-thriller | a viewer, Bob | a limit few thrillers meet (100 min) |
+| notes | a user whose complaint about violence is only in the notes, Carol | does the brief read the notes? |
+
+Nothing is sent: every run stops at the user's OK. `EVAL_AGENT_RUNS=1 EVAL_NIGHT_APPROACHES=sequential
+npm run eval:night` is a quick check; `npm run eval:compare -- --last 1 --case night` ends with a
+comparison per approach.
+
 ## Lessons learned
 
 - **A small catalog flatters the search.** Going from 101 to 499 movies (real MovieLens titles, December 24)

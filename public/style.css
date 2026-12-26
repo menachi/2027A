@@ -256,6 +256,7 @@ button.link {
 }
 .trace-link {
   margin-left: auto;
+  color: var(--accent);
 }
 .badge.cached {
   border-color: var(--ok);
@@ -553,6 +554,33 @@ button.link {
 }
 .by-model {
   color: var(--accent);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.chip {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 10px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.85rem;
+}
+.chip-on {
+  border-color: var(--accent);
+}
+.agent-visit {
+  margin-top: 10px;
+}
+.agent-name {
+  color: var(--accent);
+}
+.invite-draft p {
+  margin: 0 0 8px;
 }
 
 /* Grid items grow with their content by default; without this the wide table stretches the page

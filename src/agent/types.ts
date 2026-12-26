@@ -13,6 +13,8 @@ export interface AgentMovie {
   year?: number;
   director?: string;
   genre?: string;
+  // Length in minutes. Used by the movie night (lecture 8) only.
+  runtime?: number;
   description?: string;
   averageRating: number | null;
 }
@@ -32,8 +34,8 @@ export interface TrajectoryStep {
   kind: "llm" | "tool" | "guard";
   name: string;
   // Who decided that this step runs: the code (workflow, limits), the model just now (ReAct), or
-  // the plan the model wrote earlier (Plan-and-Execute).
-  decidedBy: "code" | "model" | "plan";
+  // the plan the model wrote earlier (Plan-and-Execute), or the user (movie night: the OK to send).
+  decidedBy: "code" | "model" | "plan" | "user";
   reason?: string;
   args?: Record<string, unknown>;
   // One line for people.

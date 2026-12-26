@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import Movie, { type IMovie } from "../models/movie.model";
+import Invite from "../models/invite.model";
 import Review from "../models/review.model";
 import ReviewSummary from "../models/reviewSummary.model";
 import WatchEntry from "../models/watchEntry.model";
@@ -12,8 +13,8 @@ const notFound = (res: Response) => res.status(404).json({ error: "Movie not fou
 
 // Only these fields can be set from a request body (no _id, timestamps, etc.).
 const pickMovieFields = (body: Partial<IMovie> = {}): Partial<IMovie> => {
-  const { title, year, director, genre, description, plot, cast } = body;
-  return { title, year, director, genre, description, plot, cast };
+  const { title, year, director, genre, runtime, description, plot, cast } = body;
+  return { title, year, director, genre, runtime, description, plot, cast };
 };
 
 export const getAllMovies = async (req: Request, res: Response) => {
@@ -75,11 +76,12 @@ export const deleteMovie = async (req: Request<IdParams>, res: Response) => {
   if (!mongoose.isValidObjectId(id)) return notFound(res);
   const movie = await Movie.findByIdAndDelete(id);
   if (!movie) return notFound(res);
-  // Cascade (not transactional): the movie's reviews, cached summaries and diary entries go with it.
+  // Cascade (not transactional): the movie's reviews, cached summaries, diary entries and invites go with it.
   await Promise.all([
     Review.deleteMany({ movie: movie._id }),
     ReviewSummary.deleteMany({ movie: movie._id }),
     WatchEntry.deleteMany({ movie: movie._id }),
+    Invite.deleteMany({ movie: movie._id }),
   ]);
   res.status(204).send();
 };

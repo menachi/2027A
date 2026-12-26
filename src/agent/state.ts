@@ -7,6 +7,8 @@ export interface MovieFilter {
   year_min?: number;
   year_max?: number;
   min_rating?: number;
+  // Offered to the model only in the movie night (lecture 8).
+  max_minutes?: number;
 }
 
 export interface ReviewNote {
@@ -17,7 +19,7 @@ export interface ReviewNote {
 
 /** Why a movie doesn't pass the filter, or null when it does. An unknown year or rating never passes. */
 export const filterMismatch = (movie: AgentMovie, filter: MovieFilter): string | null => {
-  const { genre, year, averageRating } = movie;
+  const { genre, year, averageRating, runtime } = movie;
   if (filter.genre && genre !== filter.genre) {
     return `genre is ${genre ?? "unknown"}, not ${filter.genre}`;
   }
@@ -29,6 +31,9 @@ export const filterMismatch = (movie: AgentMovie, filter: MovieFilter): string |
   }
   if (filter.min_rating !== undefined && (averageRating === null || averageRating < filter.min_rating)) {
     return `rating ${averageRating ?? "unknown"} is under ${filter.min_rating}`;
+  }
+  if (filter.max_minutes !== undefined && (runtime === undefined || runtime > filter.max_minutes)) {
+    return `length ${runtime ?? "unknown"} is over ${filter.max_minutes} minutes`;
   }
   return null;
 };

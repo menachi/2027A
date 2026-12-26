@@ -15,6 +15,9 @@ Changes made to the data: half-star ratings are rounded down (3.5 → 3), each m
 instead of several, and the rating date is used as the date the movie was watched. MovieLens users often
 rate many movies in one sitting, so a date is not proof of when they saw it.
 
+The length of the movies (`scripts/seed-catalog/runtimes.json`, minutes, for the whole seed catalog) comes
+from Wikidata; `runtimes.py` builds it. Two titles have none there, so a length limit leaves them out.
+
 ## Rebuild
 
 ```bash
@@ -23,6 +26,7 @@ curl -o data/movielens/ml-32m.zip https://files.grouplens.org/datasets/movielens
 python3 scripts/movielens/choose.py          # picks the movies and the viewers
 python3 scripts/movielens/enrich.py          # Wikidata + Wikipedia; slow, they limit the request rate
 python3 scripts/movielens/write_reviews.py   # sample reviews, needs Ollama with qwen2.5
+python3 scripts/movielens/runtimes.py        # length of every seed movie, from Wikidata
 npm run seed && npm run embed
 ```
 

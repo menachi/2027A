@@ -55,7 +55,7 @@ export const optionalNumber = (value: unknown, name: string, min: number, max: n
 // ---------- movies ----------
 
 /** The movie fields the tools load from the catalog. */
-export const CATALOG_FIELDS = "title year director genre description";
+export const CATALOG_FIELDS = "title year director genre runtime description";
 
 /** Adds each movie's average rating, computed from its reviews (null without reviews). */
 export const withRatings = async (movies: Omit<AgentMovie, "averageRating">[]): Promise<AgentMovie[]> => {
@@ -65,12 +65,13 @@ export const withRatings = async (movies: Omit<AgentMovie, "averageRating">[]): 
   ]);
   const ratingById = new Map(averages.map(({ _id, avg }) => [String(_id), Math.round(avg * 10) / 10]));
 
-  return movies.map(({ _id, title, year, director, genre, description }) => ({
+  return movies.map(({ _id, title, year, director, genre, runtime, description }) => ({
     _id,
     title,
     year,
     director,
     genre,
+    runtime,
     description,
     averageRating: ratingById.get(String(_id)) ?? null,
   }));
