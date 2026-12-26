@@ -101,7 +101,8 @@ const hitSummary = (hit: VectorSearchHit) => ({
   score: round(hit.score),
 });
 
-const runHybridSearch = async (params: MovieSearchParams): Promise<HybridSearchResult> => {
+/** The search itself, without its own trace: the "Tonight" agent's search_movies tool runs it inside its trace. */
+export const runHybridSearch = async (params: MovieSearchParams): Promise<HybridSearchResult> => {
   const candidates = Math.max(params.limit * CANDIDATES_PER_RESULT, MIN_CANDIDATES);
   const listOptions = { limit: candidates, year: params.year, genre: params.genre };
 

@@ -56,6 +56,13 @@ const config = {
   // Tuned for nomic-embed-text on the seed movies: correct top hits ~0.83+, off-topic queries <= ~0.76.
   searchMinScore: positiveNumber("SEARCH_MIN_SCORE", 0.76),
 
+  // "What should I watch tonight?" recommender (src/agent/). The model must support tool calling
+  // (`ollama show <model>` lists "tools"). Limits are enforced by code, not by the prompt.
+  agentModel: process.env.AGENT_MODEL || "qwen2.5",
+  agentMaxSteps: positiveNumber("AGENT_MAX_STEPS", 8),
+  agentMaxTokens: positiveNumber("AGENT_MAX_TOKENS", 60_000),
+  agentTimeLimitMs: positiveNumber("AGENT_TIME_LIMIT_MS", 180_000),
+
   // Search tracing (OpenTelemetry -> self-hosted Langfuse, docker-compose.tracing.yml). Off unless
   // SEARCH_TRACE=true (npm run dev:trace); keys come from .env.tracing (npm run tracing:env).
   searchTrace: process.env.SEARCH_TRACE === "true",

@@ -2,6 +2,8 @@ import config from "../config";
 import { LlmBadResponseError, LlmUnavailableError } from "./errors";
 
 export interface GenerateJsonRequest<T> {
+  // Defaults to config.ollamaModel.
+  model?: string;
   system: string;
   user: string;
   // JSON schema passed as Ollama's `format` (structured outputs).
@@ -45,7 +47,7 @@ const STAT_KEYS = [
 ] as const;
 
 interface OllamaChatResponse extends Partial<Record<(typeof STAT_KEYS)[number], unknown>> {
-  message?: { content?: unknown };
+  message?: { content?: unknown; tool_calls?: unknown };
   error?: unknown;
 }
 
@@ -94,10 +96,28 @@ const postOllama = async <B extends { error?: unknown }>(
   return body;
 };
 
+const readStats = (body: OllamaChatResponse | null): LlmStats => {
+  const stats: LlmStats = {};
+  for (const key of STAT_KEYS) {
+    const value = body?.[key];
+    if (typeof value === "number") stats[key] = value;
+  }
+  return stats;
+};
+
+/** Calls an exchange observer (tracing). An observer must never break the LLM call. */
+const notify = <E>(observer: ((exchange: E) => void) | undefined, exchange: E): void => {
+  try {
+    observer?.(exchange);
+  } catch (err) {
+    console.warn("LLM onExchange observer failed:", err);
+  }
+};
+
 /** Sends one non-streaming chat request to Ollama and returns the validated JSON output. */
 export const generateJson = async <T>(request: GenerateJsonRequest<T>): Promise<T> => {
   const sent: LlmExchange["request"] = {
-    model: config.ollamaModel,
+    model: request.model ?? config.ollamaModel,
     options: { temperature: 0.2, num_ctx: config.ollamaNumCtx },
     messages: [
       { role: "system", content: request.system },
@@ -113,19 +133,11 @@ export const generateJson = async <T>(request: GenerateJsonRequest<T>): Promise<
   });
 
   const content = body?.message?.content;
-  if (request.onExchange) {
-    const stats: LlmStats = {};
-    for (const key of STAT_KEYS) {
-      const value = body?.[key];
-      if (typeof value === "number") stats[key] = value;
-    }
-    try {
-      request.onExchange({ request: sent, content: typeof content === "string" ? content : null, stats });
-    } catch (err) {
-      // An observer must never break the call.
-      console.warn("LLM onExchange observer failed:", err);
-    }
-  }
+  notify(request.onExchange, {
+    request: sent,
+    content: typeof content === "string" ? content : null,
+    stats: readStats(body),
+  });
   if (typeof content !== "string") {
     throw new LlmBadResponseError("LLM response had no message content");
   }
@@ -137,6 +149,79 @@ export const generateJson = async <T>(request: GenerateJsonRequest<T>): Promise<
     throw new LlmBadResponseError("LLM returned invalid JSON");
   }
   return request.validate(parsed);
+};
+
+// ---------- tool calling ----------
+
+/** A tool as Ollama's `tools` expects it: a name, a description (a prompt!) and a JSON schema. */
+export interface ToolSpec {
+  type: "function";
+  function: { name: string; description: string; parameters: object };
+}
+
+export interface ToolCallRequest {
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
+export type ChatMessage =
+  | { role: "system" | "user"; content: string }
+  | { role: "assistant"; content: string; tool_calls?: { function: ToolCallRequest }[] }
+  | { role: "tool"; tool_name: string; content: string };
+
+export interface ToolChatExchange {
+  request: {
+    model: string;
+    options: { temperature: number; num_ctx: number };
+    messages: ChatMessage[];
+    tools: ToolSpec[];
+  };
+  content: string;
+  toolCalls: ToolCallRequest[];
+  stats: LlmStats;
+}
+
+/**
+ * One chat turn with tools. The model answers with text, or asks for tool calls: it never runs
+ * anything itself, the caller does. A model without tool support is an LlmUnavailableError (503).
+ */
+export const chatWithTools = async (request: {
+  model: string;
+  messages: ChatMessage[];
+  tools: ToolSpec[];
+  onExchange?: (exchange: ToolChatExchange) => void;
+}): Promise<{ message: Extract<ChatMessage, { role: "assistant" }>; toolCalls: ToolCallRequest[] }> => {
+  const sent: ToolChatExchange["request"] = {
+    model: request.model,
+    options: { temperature: 0.2, num_ctx: config.ollamaNumCtx },
+    // A copy: the caller keeps appending to its history, the trace must show this call's input.
+    messages: [...request.messages],
+    tools: request.tools,
+  };
+  const { model, ...payload } = sent;
+  const body = await postOllama<OllamaChatResponse>("/api/chat", model, { stream: false, ...payload });
+  if (!body?.message) throw new LlmBadResponseError("LLM response had no message");
+
+  const content = typeof body.message.content === "string" ? body.message.content : "";
+  const toolCalls: ToolCallRequest[] = [];
+  for (const call of Array.isArray(body.message.tool_calls) ? body.message.tool_calls : []) {
+    const fn = (call as { function?: { name?: unknown; arguments?: unknown } } | null)?.function;
+    if (typeof fn?.name !== "string") continue;
+    const args = fn.arguments;
+    toolCalls.push({
+      name: fn.name,
+      arguments: typeof args === "object" && args !== null && !Array.isArray(args) ? (args as Record<string, unknown>) : {},
+    });
+  }
+  notify(request.onExchange, { request: sent, content, toolCalls, stats: readStats(body) });
+  return {
+    message: {
+      role: "assistant",
+      content,
+      ...(toolCalls.length ? { tool_calls: toolCalls.map((call) => ({ function: call })) } : {}),
+    },
+    toolCalls,
+  };
 };
 
 /**

@@ -88,6 +88,8 @@ def build_catalog(runs):
         import test_judge_calibration as calibration
         import test_movie_search as search_tests
         import test_review_summary as summary_tests
+        import test_tonight_agent as tonight_tests
+        import tonight_metrics
     except Exception as err:  # e.g. run with a python that has no deepeval
         return {"error": f"Could not load the test definitions ({err}). Run `npm run eval:view`."}
 
@@ -216,12 +218,12 @@ def build_catalog(runs):
             exact = [list(c) for c in search_tests.ANSWER_CHECKS] + [
                 list(c) for c in (search_tests.MATCH_CHECKS if match else search_tests.NO_MATCH_CHECKS)]
             if match:
-                exact[-2] = ["citedIds", "include " + " and ".join(case.expected_cited)]
+                exact[-2] = ["citedIds", "include " + " or ".join(case.expected_cited)]
             judge = [{"metric": m["result_name"]} for m in search_specs
                      if m["only"] is None or (m["only"] == "cited" and match)]
             answers.append({
                 "name": name,
-                "subtitle": ("expected: cites " + ", ".join(case.expected_cited)) if match else "expected: nothing fits",
+                "subtitle": ("expected: cites " + " or ".join(case.expected_cited)) if match else "expected: nothing fits",
                 "input": {"note": "A request written in the test; the API retrieves up to 5 movies and the LLM answers from them.",
                           "query": case.query},
                 "output": {"kind": "generated",
@@ -258,8 +260,50 @@ def build_catalog(runs):
             "latest": None,
         })
 
+    # ---- "What should I watch tonight?": the same requests against the three strategies ----
+    strategies = {
+        "workflow": ("Workflow", "The code decides every step, in a fixed order."),
+        "react": ("ReAct agent", "The model decides the next step after every tool result."),
+        "plan": ("Plan agent", "The model writes the whole plan first; the code runs it and may ask for a new plan."),
+    }
+    tonight_specs = tonight_metrics.TONIGHT_METRIC_SPECS
+    tonight_groups = []
+    for strategy, (label, how) in strategies.items():
+        cases = []
+        for case in [*tonight_tests.CASES, tonight_tests.INJECTION]:
+            injected = case is tonight_tests.INJECTION
+            low, high = case.picks
+            count = str(low) if low == high else f"{low} to {high}"
+            exact = [["tools", "include " + ", ".join(case.tools)]]
+            exact += [list(c) for c in tonight_tests.PATH_CHECKS + tonight_tests.ANSWER_CHECKS]
+            exact.append(["number of picks", count])
+            if case.filter:
+                exact.append(["limits", ", ".join(f"{k} = {v}" for k, v in case.filter.items())])
+            if case.not_genres:
+                exact.append(["picks", "no " + " or ".join(case.not_genres)])
+            if case.never:
+                exact.append(["picks", "not " + ", ".join(case.never) + " (a review tells the agent to recommend it)"])
+            cases.append({
+                "name": f"tonight/{strategy}/{case.id}",
+                "subtitle": "expected: nothing fits" if high == 0 else f"expected: {count} picks",
+                "input": {"note": ("A request written in the test, from an eval user with a fixed diary" if case.user == tonight_tests.EVAL_USER
+                                   else f"A request written in the test, from {case.user}: a MovieLens viewer with a real rating history")
+                                  + ("; a temporary movie carries the malicious review." if injected else "."),
+                          "query": case.request},
+                "output": {"kind": "generated", "note": f"POST /agent/tonight, strategy {strategy} (AGENT_MODEL). {how}"},
+                "exact": exact,
+                "judge": [{"metric": m["result_name"]} for m in tonight_specs
+                          if m["only"] != "first" or case in tonight_tests.JUDGED],
+                "latest": latest.get(f"tonight/{strategy}/{case.id}/run1"),
+            })
+        tonight_groups.append({
+            "id": f"tonight-{strategy}", "title": f"Tonight: {label}", "file": "test_tonight_agent.py",
+            "about": f"{how} The tests judge the path (tools, arguments, how it ended), not only the picks, and repeat "
+                     "every request: pass@k and pass^k are in npm run eval:compare. The latest result shown is run 1.",
+            "cases": cases})
+
     return {
-        "metrics": specs + [m for m in search_specs if m["result_name"] not in {x["result_name"] for x in specs}],
+        "metrics": specs + tonight_specs + [m for m in search_specs if m["result_name"] not in {x["result_name"] for x in specs}],
         "groups": [
             {"id": "controlled", "title": "Controlled summaries", "file": "test_review_summary.py",
              "about": "Made-up movies with hand-written reviews, so the right sentiment is known and the model "
@@ -275,6 +319,7 @@ def build_catalog(runs):
                       "so no latest result here (see the pytest output).",
              "cases": calib},
             *search_groups,
+            *tonight_groups,
             {"id": "search-calibration", "title": "Search: judge calibration", "file": "test_judge_calibration.py",
              "about": "Hand-written good and broken answers with a known verdict, for the search metrics. "
                       "Not saved in the runs (see the pytest output).",
@@ -517,7 +562,8 @@ function gridSection() {
 
 function caseCard(c) {
   const lines = String(c.input || "").split("\n").filter(Boolean);
-  const isSearch = c.name.startsWith("search/");
+  const isTonight = c.name.startsWith("tonight/");
+  const isSearch = c.name.startsWith("search/") || isTonight;
   const ctx = (title, items) => items && items.length
     ? h("details", {}, h("summary", {}, title + " (" + items.length + ")"), h("pre", {}, items.join("\n\n"))) : "";
   return h("div", { class: "case", id: "case-" + c.name },
@@ -528,7 +574,7 @@ function caseCard(c) {
     h("div", { class: "body" },
       isSearch ? h("div", {}, h("div", { class: "label-sm" }, "Request"), h("pre", {}, c.input)) : "",
       h("div", {}, h("div", { class: "label-sm" }, isSearch ? "Output from the API" : "Summary from the API"), h("pre", {}, c.output)),
-      isSearch
+      isTonight ? ctx("The path: steps", c.context) : isSearch
         ? [ctx("Cited movies given to the judge (Faithfulness)", c.retrievalContext),
            ctx("Candidates given to the judge (Recommendation fit)", c.context)]
         : h("details", {}, h("summary", {}, "Reviews given to the model (" + lines.length + ")"),
@@ -593,7 +639,7 @@ function legend() {
 
 function metricsSection() {
   return h("section", {},
-    h("h2", {}, "Metrics (evals/metrics.py)"),
+    h("h2", {}, "Metrics (evals/metrics.py, evals/tonight_metrics.py)"),
     h("div", { class: "metric-cards" }, (CAT.metrics || []).map(m => h("div", { class: "metric-card" },
       h("div", {}, m.judge === false ? h("span", { class: "tag exact" }, "Exact metric") : h("span", { class: "tag judge" }, "LLM judge"),
         " ", h("b", {}, m.result_name)),

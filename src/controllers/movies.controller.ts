@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import Movie, { type IMovie } from "../models/movie.model";
 import Review from "../models/review.model";
 import ReviewSummary from "../models/reviewSummary.model";
+import WatchEntry from "../models/watchEntry.model";
 import { syncMovieEmbedding } from "../services/movieEmbedding.service";
 
 type IdParams = { id: string };
@@ -74,10 +75,11 @@ export const deleteMovie = async (req: Request<IdParams>, res: Response) => {
   if (!mongoose.isValidObjectId(id)) return notFound(res);
   const movie = await Movie.findByIdAndDelete(id);
   if (!movie) return notFound(res);
-  // Cascade (not transactional): the movie's reviews and cached summaries go with it.
+  // Cascade (not transactional): the movie's reviews, cached summaries and diary entries go with it.
   await Promise.all([
     Review.deleteMany({ movie: movie._id }),
     ReviewSummary.deleteMany({ movie: movie._id }),
+    WatchEntry.deleteMany({ movie: movie._id }),
   ]);
   res.status(204).send();
 };

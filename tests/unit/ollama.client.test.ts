@@ -1,6 +1,6 @@
 import config from "../../src/config";
 import { LlmBadResponseError, LlmUnavailableError } from "../../src/llm/errors";
-import { embed, generateJson } from "../../src/llm/ollama.client";
+import { chatWithTools, embed, generateJson } from "../../src/llm/ollama.client";
 
 const fetchMock = jest.spyOn(global, "fetch");
 
@@ -38,6 +38,12 @@ describe("generateJson", () => {
         { role: "user", content: "USER" },
       ],
     });
+  });
+
+  it("uses the requested model instead of the default", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ message: { content: "{}" } }));
+    await generateJson({ ...request, model: "other-model" });
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]!.body)).model).toBe("other-model");
   });
 
   it("runs the validator on the parsed output", async () => {
@@ -87,6 +93,46 @@ describe("generateJson", () => {
   it("maps a response without message content to LlmBadResponseError", async () => {
     fetchMock.mockResolvedValue(jsonResponse({ done: true }));
     await expect(generateJson(request)).rejects.toThrow(LlmBadResponseError);
+  });
+});
+
+describe("chatWithTools", () => {
+  const tools = [{ type: "function" as const, function: { name: "search", description: "Finds", parameters: { type: "object" } } }];
+  const messages = [{ role: "user" as const, content: "Hi" }];
+
+  it("sends the tools and num_ctx, and returns the tool calls the model asked for", async () => {
+    const call = { function: { name: "search", arguments: { q: "x" } } };
+    // Unusable calls: no name, and arguments that aren't an object.
+    fetchMock.mockResolvedValue(
+      jsonResponse({ message: { content: "", tool_calls: [call, { function: {} }, { function: { name: "list", arguments: "x" } }] }, eval_count: 7 })
+    );
+    const onExchange = jest.fn();
+
+    const result = await chatWithTools({ model: "agent-model", messages, tools, onExchange });
+
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]!.body))).toMatchObject({
+      model: "agent-model", stream: false, messages, tools, options: { num_ctx: config.ollamaNumCtx },
+    });
+    const toolCalls = [{ name: "search", arguments: { q: "x" } }, { name: "list", arguments: {} }];
+    expect(result).toEqual({
+      message: { role: "assistant", content: "", tool_calls: toolCalls.map((c) => ({ function: c })) },
+      toolCalls,
+    });
+    expect(onExchange).toHaveBeenCalledWith(expect.objectContaining({ toolCalls, stats: { eval_count: 7 } }));
+  });
+
+  it("returns a text reply without tool calls", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ message: { content: "Done." } }));
+    await expect(chatWithTools({ model: "m", messages, tools })).resolves.toEqual({
+      message: { role: "assistant", content: "Done." }, toolCalls: [],
+    });
+  });
+
+  it("maps a model without tool support to a 503, and a reply without a message to a 502", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: '"m" does not support tools' }, 400));
+    await expect(chatWithTools({ model: "m", messages, tools })).rejects.toBeInstanceOf(LlmUnavailableError);
+    fetchMock.mockResolvedValueOnce(jsonResponse({}));
+    await expect(chatWithTools({ model: "m", messages, tools })).rejects.toBeInstanceOf(LlmBadResponseError);
   });
 });
 

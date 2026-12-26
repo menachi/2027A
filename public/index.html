@@ -35,6 +35,45 @@
         </form>
       </section>
 
+      <section id="tonight-panel" class="card">
+        <h2>🍿 What should I watch tonight?</h2>
+        <p class="muted small">
+          Three implementations of the same recommender over the same four tools. They use your diary to skip what you
+          have seen and to learn what you like. They differ in who decides the next step.
+        </p>
+        <form id="tonight-form" class="stack">
+          <label for="tonight-request">What are you in the mood for tonight? <span class="muted">(optional)</span></label>
+          <input
+            id="tonight-request"
+            name="request"
+            placeholder="e.g. Like Inception, but lighter, recent, and new to me"
+            minlength="2"
+            maxlength="500"
+            aria-describedby="tonight-request-hint"
+          />
+          <p id="tonight-request-hint" class="muted small">Leave it empty to get picks by your taste alone, from your diary and reviews.</p>
+          <div class="row">
+            <select name="strategy" aria-label="Implementation">
+              <option value="react">ReAct agent</option>
+              <option value="plan">Plan-and-Execute agent</option>
+              <option value="workflow">Workflow (no agent)</option>
+              <option value="all">Compare all three</option>
+            </select>
+            <button type="submit">Recommend</button>
+          </div>
+        </form>
+        <div id="tonight-result"></div>
+        <details id="toolbox" open>
+          <summary>The agent's tools, and how each implementation used them</summary>
+          <div id="toolbox-body"></div>
+        </details>
+      </section>
+
+      <section id="diary-panel" class="card">
+        <h2>📔 My movie diary</h2>
+        <div id="diary-body"></div>
+      </section>
+
       <section id="text-panel" class="card">
         <h2>🔤 Text search</h2>
         <p class="muted small">
@@ -121,6 +160,7 @@
         <section id="detail">
           <div id="empty-detail" class="card muted">Select a movie to see its reviews and AI summary.</div>
           <div id="movie-info" class="card" hidden></div>
+          <div id="my-watch" class="card" hidden></div>
           <div id="summary" class="card" hidden></div>
           <div id="reviews" class="card" hidden></div>
         </section>

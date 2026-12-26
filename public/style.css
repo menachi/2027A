@@ -465,3 +465,117 @@ button.link {
   background: #fff4e6;
   color: #d9480f;
 }
+
+/* ---------- tonight: recommendations, path, tools; diary ---------- */
+
+.opinion-liked {
+  color: var(--ok);
+}
+.opinion-disliked {
+  color: var(--danger);
+}
+.diary-list {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+}
+.diary-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+.diary-date {
+  min-width: 84px;
+}
+.diary-note {
+  color: var(--muted);
+}
+
+.tonight-runs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 16px;
+  margin: 12px 0;
+}
+.tonight-run {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+}
+.picks {
+  margin: 8px 0;
+  padding-inline-start: 20px;
+}
+.picks li {
+  margin-bottom: 8px;
+}
+.steps {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.step {
+  border-inline-start: 2px solid var(--border);
+  padding: 4px 0 8px 10px;
+  overflow-wrap: anywhere;
+}
+.step-tool {
+  border-color: var(--accent);
+}
+.step-guard,
+.step-error {
+  border-color: var(--danger);
+}
+.step p {
+  margin: 2px 0;
+}
+.step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.step-reason {
+  font-style: italic;
+}
+.step-args {
+  display: block;
+  color: var(--muted);
+}
+.step pre {
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.by-model {
+  color: var(--accent);
+}
+
+/* Grid items grow with their content by default; without this the wide table stretches the page
+   on a phone instead of scrolling inside its card. */
+main > *,
+main > * > .card {
+  min-width: 0;
+}
+.table-scroll {
+  overflow-x: auto;
+}
+.toolbox {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: collapse;
+}
+.toolbox th,
+.toolbox td {
+  text-align: start;
+  vertical-align: top;
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.toolbox .num {
+  text-align: center;
+}

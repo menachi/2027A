@@ -8,6 +8,9 @@
  * given: then the seed movies' director, genre, description, plot and cast are overwritten
  * with the data set's values (reviews and other movies are still never touched).
  *
+ * The MovieLens part (scripts/seed-movielens.ts) adds ~400 movies and 100 viewers with their real
+ * ratings and dates. All seed reviews are fictional and marked with `sample: true`.
+ *
  * It also gives one movie ~1000 synthetic reviews (scripts/seed-bulk.ts).
  *
  *   npm run seed                                   (MONGO_URI or the default dev DB)
@@ -19,9 +22,11 @@ import config from "../src/config";
 import Movie, { type IMovie } from "../src/models/movie.model";
 import Review from "../src/models/review.model";
 import User from "../src/models/user.model";
+import WatchEntry from "../src/models/watchEntry.model";
 import { hashPassword } from "../src/utils/password";
 import { BULK_MOVIE_TITLE, BULK_TOTAL_REVIEWS, generateBulkReviews } from "./seed-bulk";
-import { SEED_MOVIES, SEED_PASSWORD, SEED_USERS } from "./seed-data";
+import { MOVIELENS_MOVIES, MOVIELENS_VIEWERS } from "./seed-movielens";
+import { SEED_DIARIES, SEED_MOVIES, SEED_PASSWORD, SEED_USERS } from "./seed-data";
 
 const MONGO_URI = config.mongoUri;
 
@@ -29,12 +34,14 @@ const MONGO_URI = config.mongoUri;
 const FILLABLE_FIELDS = ["director", "genre", "description", "plot", "cast"] as const;
 const REFRESH = process.argv.includes("--refresh");
 
+const ALL_MOVIES = [...SEED_MOVIES, ...MOVIELENS_MOVIES.map((m) => ({ ...m, reviews: [] }))];
+
 const isEmpty = (value: unknown) => value == null || value === "" || (Array.isArray(value) && value.length === 0);
 
 const main = async () => {
   await mongoose.connect(MONGO_URI);
   await mongoose.connection.syncIndexes();
-  const stats = { usersCreated: 0, moviesCreated: 0, moviesUpdated: 0, reviewsCreated: 0 };
+  const stats = { usersCreated: 0, moviesCreated: 0, moviesUpdated: 0, reviewsCreated: 0, diaryEntriesCreated: 0 };
 
   const userIds = new Map<string, mongoose.Types.ObjectId>();
   for (const { email, displayName } of SEED_USERS) {
@@ -46,7 +53,7 @@ const main = async () => {
     userIds.set(email, user._id);
   }
 
-  for (const { reviews, source: _source, ...fields } of SEED_MOVIES) {
+  for (const { reviews, source: _source, ...fields } of ALL_MOVIES) {
     let movie = await Movie.findOne({ title: fields.title, year: fields.year });
     if (!movie) {
       movie = await Movie.create(fields);
@@ -71,21 +78,72 @@ const main = async () => {
       const author = userIds.get(by)!;
       // One review per user per movie (unique index): keep an existing one as it is.
       if (!(await Review.exists({ movie: movie._id, author }))) {
-        await Review.create({ movie: movie._id, author, rating, text });
+        await Review.create({ movie: movie._id, author, rating, text, sample: true });
         stats.reviewsCreated++;
+      } else {
+        // Seeded before the flag existed. A review edited in the app has another text and stays unmarked.
+        await Review.updateOne({ movie: movie._id, author, text, sample: null }, { $set: { sample: true } }, { timestamps: false });
       }
     }
   }
 
+  for (const [email, entries] of Object.entries(SEED_DIARIES)) {
+    const user = userIds.get(email)!;
+    for (const { title, year, daysAgo, ...entry } of entries) {
+      const movie = await Movie.findOne({ title, year });
+      // One entry per user per movie: keep an existing one as it is.
+      if (!movie || (await WatchEntry.exists({ user, movie: movie._id }))) continue;
+      await WatchEntry.create({ user, movie: movie._id, watchedAt: new Date(Date.now() - daysAgo * 24 * 60 * 60_000), ...entry });
+      stats.diaryEntriesCreated++;
+    }
+  }
+
+  const viewers = await seedViewers();
   const bulk = await seedBulkReviews();
 
-  console.log(`Seeded ${MONGO_URI}: ${JSON.stringify({ ...stats, ...bulk })}`);
+  console.log(`Seeded ${MONGO_URI}: ${JSON.stringify({ ...stats, ...viewers, ...bulk })}`);
   console.log(
-    `  ${SEED_MOVIES.length} movies in the data set; ` +
+    `  ${ALL_MOVIES.length} movies in the data set; ` +
       (REFRESH ? "their fields were refreshed from the data set." : "existing values were kept (use --refresh to update).")
   );
-  console.log(`  Log in as ${SEED_USERS.map((u) => u.email).join(", ")} (password from the e2e tests).`);
+  console.log(`  Log in as ${SEED_USERS.map((u) => u.email).join(", ")} or viewer001…viewer${MOVIELENS_VIEWERS.length}@example.com (password from the e2e tests).`);
 };
+
+/** The MovieLens viewers: their ratings become diary entries, or reviews where a sample text exists. */
+async function seedViewers() {
+  const known = new Set((await User.find({ email: { $in: MOVIELENS_VIEWERS.map((v) => v.email) } }, "email")).map((u) => u.email));
+  const missing = MOVIELENS_VIEWERS.filter((v) => !known.has(v.email));
+  if (missing.length > 0) {
+    const password = await hashPassword(SEED_PASSWORD); // one hash for all, like the bulk reviewers
+    await User.insertMany(missing.map(({ email, displayName }) => ({ email, displayName, password })));
+  }
+  const users = new Map((await User.find({ email: { $in: MOVIELENS_VIEWERS.map((v) => v.email) } }, "email")).map((u) => [u.email, u._id]));
+  const movies = new Map((await Movie.find({}, "title year")).map((m) => [`${m.title}|${m.year}`, m._id]));
+
+  const diary = [];
+  const reviews = [];
+  for (const { email, entries } of MOVIELENS_VIEWERS) {
+    const user = users.get(email)!;
+    for (const { title, year, rating, at, text } of entries) {
+      const movie = movies.get(`${title}|${year}`);
+      if (!movie) continue;
+      if (text) reviews.push({ movie, author: user, rating, text, sample: true, createdAt: at, updatedAt: at });
+      else diary.push({ movie, user, rating, watchedAt: at });
+    }
+  }
+  // Existing entries and reviews are kept as they are.
+  const [diaryResult, reviewResult] = await Promise.all([
+    WatchEntry.bulkWrite(diary.map((d) => ({ updateOne: { filter: { user: d.user, movie: d.movie }, update: { $setOnInsert: d }, upsert: true } }))),
+    Review.bulkWrite(
+      reviews.map((r) => ({ updateOne: { filter: { author: r.author, movie: r.movie }, update: { $setOnInsert: r }, upsert: true, timestamps: false } }))
+    ),
+  ]);
+  return {
+    viewersCreated: missing.length,
+    viewerDiaryEntriesCreated: diaryResult.upsertedCount,
+    viewerReviewsCreated: reviewResult.upsertedCount,
+  };
+}
 
 /** Tops the bulk movie up to BULK_TOTAL_REVIEWS reviews by synthetic users (see seed-bulk.ts). */
 async function seedBulkReviews() {
@@ -111,8 +169,19 @@ async function seedBulkReviews() {
   const newReviews = generated
     .map((r) => ({ ...r, author: existing.get(r.email)! }))
     .filter((r) => !reviewed.has(String(r.author)))
-    .map(({ author, rating, text, createdAt }) => ({ movie: movie._id, author, rating, text, createdAt, updatedAt: createdAt }));
+    .map(({ author, rating, text, createdAt }) => ({ movie: movie._id, author, rating, text, sample: true, createdAt, updatedAt: createdAt }));
   if (newReviews.length > 0) await Review.insertMany(newReviews, { timestamps: false });
+
+  const texts = new Map(generated.map((r) => [String(existing.get(r.email)), r.text]));
+  await Review.bulkWrite(
+    [...texts].map(([author, text]) => ({
+      updateOne: {
+        filter: { movie: movie._id, author: new mongoose.Types.ObjectId(author), text, sample: null },
+        update: { $set: { sample: true } },
+        timestamps: false,
+      },
+    }))
+  );
 
   return { bulkUsersCreated: newUsers.length, bulkReviewsCreated: newReviews.length };
 }

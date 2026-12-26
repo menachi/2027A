@@ -27,3 +27,6 @@ evals/results/
 __pycache__/
 .pytest_cache/
 .deepeval/
+
+# Downloaded source data sets (scripts/movielens/)
+data/

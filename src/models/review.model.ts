@@ -5,6 +5,8 @@ export interface IReview {
   author: Types.ObjectId;
   rating: number;
   text: string;
+  // Written for the seed data, not by a real viewer. Set only by the seed, shown as a badge.
+  sample?: boolean;
 }
 
 const reviewSchema = new mongoose.Schema<IReview>(
@@ -19,6 +21,7 @@ const reviewSchema = new mongoose.Schema<IReview>(
       validate: { validator: Number.isInteger, message: "rating must be an integer" },
     },
     text: { type: String, required: true, trim: true, maxlength: 2000 },
+    sample: { type: Boolean },
   },
   { timestamps: true }
 );
