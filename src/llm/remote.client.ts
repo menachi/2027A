@@ -49,6 +49,8 @@ interface ResponseBody {
 
 const MAX_ERROR_LENGTH = 300;
 const NS_PER_MS = 1_000_000;
+// With the VPN off nothing answers at all: say so after seconds, not after the whole time limit.
+const CONNECT_TIMEOUT_MS = 5_000;
 
 export const isRemoteModel = (model: string): boolean => config.remoteLlmUrl !== "" && model === config.remoteLlmModel;
 
@@ -69,6 +71,9 @@ export const remoteChat = async (request: RemoteChatRequest): Promise<RemoteChat
 
   if (status === 401 || status === 403) {
     throw new LlmUnavailableError(`The remote model server refused the request (HTTP ${status}); check REMOTE_LLM_API_KEY`);
+  }
+  if (status === 504) {
+    throw new LlmUnavailableError("The remote model is asleep and didn't wake up in time; try again in a few minutes");
   }
   if (status < 200 || status >= 300) {
     throw new LlmUnavailableError(`Remote model error: HTTP ${status} ${errorDetail(text)}`.trim());
@@ -181,6 +186,13 @@ const post = (path: string, payload: object): Promise<{ status: number; text: st
         res.on("error", fail);
       }
     );
+    const connectTimer = setTimeout(() => req.destroy(new Error("connect timeout")), CONNECT_TIMEOUT_MS);
+    req.on("socket", (socket) => {
+      const connected = () => clearTimeout(connectTimer);
+      if (socket.connecting) socket.once("connect", connected);
+      else connected(); // a kept-alive connection from an earlier call
+    });
+    req.on("close", () => clearTimeout(connectTimer));
     req.on("error", fail);
     req.end(body);
   });

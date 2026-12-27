@@ -127,6 +127,8 @@ describe("the remote model", () => {
     await expect(generateJson(question)).rejects.toThrow(/HTTP 400 context too long/);
     reply = { status: 502, body: "<html>Bad gateway</html>" };
     await expect(generateJson(question)).rejects.toThrow(/HTTP 502$/);
+    reply = { status: 504, body: "activator request timeout" };
+    await expect(generateJson(question)).rejects.toThrow(/asleep/);
     reply = { status: 200, body: "{}" };
     await expect(generateJson(question)).rejects.toThrow(LlmBadResponseError);
   });
@@ -141,6 +143,13 @@ describe("the remote model", () => {
     expect(err).toBeInstanceOf(LlmUnavailableError);
     expect((err as Error).message).not.toContain("127.0.0.1");
   });
+
+  it("says within seconds that the VPN may be off, when connecting hangs", async () => {
+    config.remoteLlmUrl = "http://192.0.2.1/v1"; // reserved for documentation: never answers
+    const startedAt = Date.now();
+    await expect(generateJson(question)).rejects.toThrow(/VPN/);
+    expect(Date.now() - startedAt).toBeLessThan(8000);
+  }, 10_000);
 
   it("isn't used for other models, or when no address is set", async () => {
     fetchMock.mockImplementation(async () => new Response(JSON.stringify({ message: { content: "{}" } })));
