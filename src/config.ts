@@ -41,6 +41,16 @@ const config = {
   ollamaNumCtx: positiveNumber("OLLAMA_NUM_CTX", 16384),
   ollamaTimeoutMs: positiveNumber("OLLAMA_TIMEOUT_MS", 120_000),
 
+  // A second chat model, on a remote server with the OpenAI API (src/llm/remote.client.ts). Off
+  // unless REMOTE_LLM_URL is set (e.g. https://<server>/v1). It is used wherever OLLAMA_MODEL or
+  // AGENT_MODEL names it; embeddings always stay on Ollama. Settings: .env.remote (not in git).
+  remoteLlmUrl: (process.env.REMOTE_LLM_URL || "").replace(/\/+$/, ""),
+  // Sent as the Host header and the TLS server name, when the URL holds only an IP address.
+  remoteLlmHostname: process.env.REMOTE_LLM_HOSTNAME || "",
+  remoteLlmModel: process.env.REMOTE_LLM_MODEL || "gpt-oss-120b",
+  remoteLlmApiKey: process.env.REMOTE_LLM_API_KEY || "",
+  remoteLlmTimeoutMs: positiveNumber("REMOTE_LLM_TIMEOUT_MS", 120_000),
+
   // Review summaries.
   summaryMaxReviews: positiveNumber("SUMMARY_MAX_REVIEWS", 50),
   summaryMaxPromptChars: positiveNumber("SUMMARY_MAX_PROMPT_CHARS", 24_000),

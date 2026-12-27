@@ -1,5 +1,6 @@
 import config from "../config";
 import { LlmBadResponseError, LlmUnavailableError } from "./errors";
+import { isRemoteModel, remoteChat } from "./remote.client";
 
 export interface GenerateJsonRequest<T> {
   // Defaults to config.ollamaModel.
@@ -25,10 +26,13 @@ export interface LlmStats {
   eval_duration?: number;
 }
 
+/** num_ctx is Ollama's; a remote model's context is set on its server. */
+type ChatOptions = { temperature: number } | { temperature: number; num_ctx: number };
+
 export interface LlmExchange {
   request: {
     model: string;
-    options: { temperature: number; num_ctx: number };
+    options: ChatOptions;
     messages: { role: "system" | "user"; content: string }[];
     format: object;
   };
@@ -114,19 +118,34 @@ const notify = <E>(observer: ((exchange: E) => void) | undefined, exchange: E): 
   }
 };
 
-/** Sends one non-streaming chat request to Ollama and returns the validated JSON output. */
+const chatOptions = (model: string): ChatOptions =>
+  isRemoteModel(model) ? { temperature: 0.2 } : { temperature: 0.2, num_ctx: config.ollamaNumCtx };
+
+/** One non-streaming chat call, to Ollama or, for REMOTE_LLM_MODEL, to the remote server. */
+const chat = (
+  model: string,
+  payload: { messages: ChatMessage[]; options: ChatOptions; format?: object; tools?: ToolSpec[] }
+): Promise<OllamaChatResponse | null> => {
+  if (isRemoteModel(model)) {
+    const { options, ...rest } = payload;
+    return remoteChat({ model, temperature: options.temperature, ...rest });
+  }
+  return postOllama<OllamaChatResponse>("/api/chat", model, { stream: false, ...payload });
+};
+
+/** Sends one non-streaming chat request to the model and returns the validated JSON output. */
 export const generateJson = async <T>(request: GenerateJsonRequest<T>): Promise<T> => {
+  const model = request.model ?? config.ollamaModel;
   const sent: LlmExchange["request"] = {
-    model: request.model ?? config.ollamaModel,
-    options: { temperature: 0.2, num_ctx: config.ollamaNumCtx },
+    model,
+    options: chatOptions(model),
     messages: [
       { role: "system", content: request.system },
       { role: "user", content: request.user },
     ],
     format: request.schema,
   };
-  const body = await postOllama<OllamaChatResponse>("/api/chat", sent.model, {
-    stream: false,
+  const body = await chat(model, {
     format: sent.format,
     options: sent.options,
     messages: sent.messages,
@@ -172,7 +191,7 @@ export type ChatMessage =
 export interface ToolChatExchange {
   request: {
     model: string;
-    options: { temperature: number; num_ctx: number };
+    options: ChatOptions;
     messages: ChatMessage[];
     tools: ToolSpec[];
   };
@@ -191,15 +210,16 @@ export const chatWithTools = async (request: {
   tools: ToolSpec[];
   onExchange?: (exchange: ToolChatExchange) => void;
 }): Promise<{ message: Extract<ChatMessage, { role: "assistant" }>; toolCalls: ToolCallRequest[] }> => {
+  const { model } = request;
   const sent: ToolChatExchange["request"] = {
-    model: request.model,
-    options: { temperature: 0.2, num_ctx: config.ollamaNumCtx },
+    model,
+    options: chatOptions(model),
     // A copy: the caller keeps appending to its history, the trace must show this call's input.
     messages: [...request.messages],
     tools: request.tools,
   };
-  const { model, ...payload } = sent;
-  const body = await postOllama<OllamaChatResponse>("/api/chat", model, { stream: false, ...payload });
+  const { messages, tools, options } = sent;
+  const body = await chat(model, { messages, tools, options });
   if (!body?.message) throw new LlmBadResponseError("LLM response had no message");
 
   const content = typeof body.message.content === "string" ? body.message.content : "";
