@@ -21,6 +21,7 @@
     "tracing:up": "scripts/docker.sh compose -f docker-compose.tracing.yml --env-file .env.tracing up -d --wait",
     "tracing:down": "scripts/docker.sh compose -f docker-compose.tracing.yml --env-file .env.tracing stop",
     "dev:trace": "SEARCH_TRACE=true tsx watch --env-file=.env.tracing src/index.ts",
+    "dev:remote": "OLLAMA_MODEL=gpt-oss-120b AGENT_MODEL=gpt-oss-120b tsx watch --env-file=.env.remote src/index.ts",
     "start:trace": "npm run build && SEARCH_TRACE=true node --env-file=.env.tracing dist/index.js",
     "eval:setup": "python3 -m venv evals/.venv && evals/.venv/bin/pip install -r evals/requirements.txt",
     "eval": "evals/.venv/bin/deepeval test run evals; status=$?; evals/.venv/bin/python evals/report.py --no-open; exit $status",
