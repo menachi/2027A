@@ -22,9 +22,12 @@ const server = http.createServer((req, res) => {
 const original = { ...config };
 const fetchMock = jest.spyOn(global, "fetch");
 
-const answerWith = (message: object) => {
-  reply = { status: 200, body: JSON.stringify({ choices: [{ message }], usage: { prompt_tokens: 12, completion_tokens: 5 } }) };
+const answerWith = (...output: object[]) => {
+  // The model's reasoning comes first, and is never part of the answer.
+  const reasoning = { type: "reasoning", content: [{ type: "reasoning_text", text: "Hmm." }] };
+  reply = { status: 200, body: JSON.stringify({ output: [reasoning, ...output], usage: { input_tokens: 12, output_tokens: 5 } }) };
 };
+const text = (value: string) => ({ type: "message", role: "assistant", content: [{ type: "output_text", text: value }] });
 
 const question = {
   model: "gpt-oss-120b",
@@ -54,24 +57,25 @@ beforeEach(() => {
 
 describe("the remote model", () => {
   it("gets generateJson calls in the OpenAI format, under its host name", async () => {
-    answerWith({ content: '{"ok":true}' });
+    answerWith(text('{"ok":true}'));
     const onExchange = jest.fn();
     await expect(generateJson({ ...question, onExchange })).resolves.toEqual({ ok: true });
 
     expect(fetchMock).not.toHaveBeenCalled();
     const [{ path, headers, body }] = received;
-    expect(path).toBe("/v1/chat/completions");
+    expect(path).toBe("/v1/responses");
     expect(headers.host).toBe("model.example.com");
     expect(headers.authorization).toBeUndefined();
     expect(body).toEqual({
       model: "gpt-oss-120b",
-      messages: [
+      input: [
         { role: "system", content: "SYSTEM" },
         { role: "user", content: "USER" },
       ],
       temperature: 0.2,
       stream: false,
-      response_format: { type: "json_schema", json_schema: { name: "answer", schema: { type: "object" }, strict: true } },
+      store: false,
+      text: { format: { type: "json_schema", name: "answer", schema: { type: "object" }, strict: true } },
     });
     const { request, stats } = onExchange.mock.calls[0][0];
     expect(request.options).toEqual({ temperature: 0.2 });
@@ -80,13 +84,13 @@ describe("the remote model", () => {
 
   it("sends the API key when there is one", async () => {
     config.remoteLlmApiKey = "test-key";
-    answerWith({ content: "{}" });
+    answerWith(text("{}"));
     await generateJson(question);
     expect(received[0].headers.authorization).toBe("Bearer test-key");
   });
 
   it("translates tool calls and their results both ways", async () => {
-    answerWith({ content: null, tool_calls: [{ id: "x", type: "function", function: { name: "search", arguments: '{"q":"b"}' } }] });
+    answerWith({ type: "function_call", call_id: "x", name: "search", arguments: '{"q":"b"}' });
     const call = (q: string) => ({ function: { name: "search", arguments: { q } } });
     const { toolCalls, message } = await chatWithTools({
       model: "gpt-oss-120b",
@@ -103,13 +107,16 @@ describe("the remote model", () => {
     expect(toolCalls).toEqual([{ name: "search", arguments: { q: "b" } }]);
     expect(message.content).toBe("");
 
-    const { messages, tools: sentTools } = received[0].body;
-    expect(sentTools).toEqual(tools);
-    expect(messages[1].tool_calls[0]).toEqual({ id: "call_1", type: "function", function: { name: "search", arguments: '{"q":"1"}' } });
-    expect(messages.filter((m: any) => m.role === "tool")).toEqual([
-      { role: "tool", tool_call_id: "call_1", content: "one" },
-      { role: "tool", tool_call_id: "call_2", content: "two" },
-      { role: "tool", tool_call_id: "call_3", content: "three" },
+    const { input, tools: sentTools } = received[0].body;
+    expect(sentTools).toEqual([{ type: "function", name: "search", description: "d", parameters: { type: "object" } }]);
+    expect(input).toEqual([
+      { role: "user", content: "hi" },
+      { type: "function_call", call_id: "call_1", name: "search", arguments: '{"q":"1"}' },
+      { type: "function_call", call_id: "call_2", name: "search", arguments: '{"q":"2"}' },
+      { type: "function_call_output", call_id: "call_1", output: "one" },
+      { type: "function_call_output", call_id: "call_2", output: "two" },
+      { type: "function_call", call_id: "call_3", name: "search", arguments: '{"q":"3"}' },
+      { type: "function_call_output", call_id: "call_3", output: "three" },
     ]);
   });
 

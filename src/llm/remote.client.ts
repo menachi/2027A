@@ -1,10 +1,14 @@
 /**
- * A chat model on a remote server that speaks the OpenAI API (`/v1/chat/completions`), such as
- * gpt-oss-120b on the college's GPU server. `ollama.client.ts` sends a call here when the model's
- * name is REMOTE_LLM_MODEL; everything above that file doesn't know which server answered.
+ * A chat model on a remote server that speaks the OpenAI API, such as gpt-oss-120b on the college's
+ * GPU server. `ollama.client.ts` sends a call here when the model's name is REMOTE_LLM_MODEL;
+ * everything above that file doesn't know which server answered.
+ *
+ * It uses `/v1/responses` and not the older `/v1/chat/completions`: our vLLM server runs without a
+ * tool parser, so there it silently drops the model's tool calls and returns an empty message.
  *
  * The request and the reply are translated from and to Ollama's format:
- *   format (a JSON schema)     -> response_format
+ *   messages                   -> `input`: messages, tool calls and tool results are separate items
+ *   format (a JSON schema)     -> text.format
  *   tool call arguments        an object in Ollama, a JSON string in the OpenAI API
  *   tool results               matched by name in Ollama, by the call's id in the OpenAI API
  */
@@ -28,9 +32,19 @@ export interface RemoteChatReply extends LlmStats {
   message?: { content?: unknown; tool_calls?: unknown };
 }
 
-interface CompletionBody {
-  choices?: { message?: { content?: unknown; tool_calls?: unknown } }[];
-  usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
+/** One part of the model's output: a message, a tool call, or its reasoning (which we skip). */
+interface OutputItem {
+  type?: unknown;
+  // message
+  content?: { type?: unknown; text?: unknown }[];
+  // function_call
+  name?: unknown;
+  arguments?: unknown;
+}
+
+interface ResponseBody {
+  output?: OutputItem[];
+  usage?: { input_tokens?: unknown; output_tokens?: unknown };
 }
 
 const MAX_ERROR_LENGTH = 300;
@@ -41,15 +55,16 @@ export const isRemoteModel = (model: string): boolean => config.remoteLlmUrl !==
 /** Sends one non-streaming chat request to the remote server. */
 export const remoteChat = async (request: RemoteChatRequest): Promise<RemoteChatReply> => {
   const startedAt = Date.now();
-  const { status, text } = await post("/chat/completions", {
+  const { status, text } = await post("/responses", {
     model: request.model,
-    messages: toOpenAiMessages(request.messages),
+    input: toInputItems(request.messages),
     temperature: request.temperature,
     stream: false,
+    store: false,
     ...(request.format
-      ? { response_format: { type: "json_schema", json_schema: { name: "answer", schema: request.format, strict: true } } }
+      ? { text: { format: { type: "json_schema", name: "answer", schema: request.format, strict: true } } }
       : {}),
-    ...(request.tools?.length ? { tools: request.tools } : {}),
+    ...(request.tools?.length ? { tools: request.tools.map((tool) => ({ type: "function", ...tool.function })) } : {}),
   });
 
   if (status === 401 || status === 403) {
@@ -59,13 +74,17 @@ export const remoteChat = async (request: RemoteChatRequest): Promise<RemoteChat
     throw new LlmUnavailableError(`Remote model error: HTTP ${status} ${errorDetail(text)}`.trim());
   }
 
-  const body = parseJson(text) as CompletionBody | null;
-  const message = body?.choices?.[0]?.message;
-  if (!message) throw new LlmBadResponseError("The remote model's response had no message");
+  const body = parseJson(text) as ResponseBody | null;
+  const items = Array.isArray(body?.output) ? body.output : [];
+  const messages = items.filter((item) => item.type === "message");
+  const calls = items.filter((item) => item.type === "function_call");
+  if (messages.length === 0 && calls.length === 0) {
+    throw new LlmBadResponseError("The remote model's response had no message and no tool call");
+  }
 
-  const { prompt_tokens: input, completion_tokens: output } = body?.usage ?? {};
+  const { input_tokens: input, output_tokens: output } = body?.usage ?? {};
   return {
-    message: { content: message.content, tool_calls: toOllamaToolCalls(message.tool_calls) },
+    message: { content: messages.map(textOf).join(""), tool_calls: calls.map(toOllamaToolCall) },
     ...(typeof input === "number" ? { prompt_eval_count: input } : {}),
     ...(typeof output === "number" ? { eval_count: output } : {}),
     total_duration: (Date.now() - startedAt) * NS_PER_MS,
@@ -75,32 +94,34 @@ export const remoteChat = async (request: RemoteChatRequest): Promise<RemoteChat
 // ---------- translation ----------
 
 /** Gives every tool call an id, and each tool result the id of the call it answers (same order). */
-const toOpenAiMessages = (messages: ChatMessage[]): object[] => {
+const toInputItems = (messages: ChatMessage[]): object[] => {
   let calls = 0;
   let unanswered: string[] = [];
-  return messages.map((message) => {
+  return messages.flatMap((message): object[] => {
     if (message.role === "tool") {
-      return { role: "tool", tool_call_id: unanswered.shift() ?? "call_0", content: message.content };
+      return [{ type: "function_call_output", call_id: unanswered.shift() ?? "call_0", output: message.content }];
     }
-    if (message.role !== "assistant" || !message.tool_calls?.length) return message;
+    const { role, content } = message;
+    if (role !== "assistant" || !message.tool_calls?.length) return [{ role, content }];
 
     const toolCalls = message.tool_calls.map(({ function: call }) => ({
-      id: `call_${++calls}`,
-      type: "function",
-      function: { name: call.name, arguments: JSON.stringify(call.arguments) },
+      type: "function_call",
+      call_id: `call_${++calls}`,
+      name: call.name,
+      arguments: JSON.stringify(call.arguments),
     }));
-    unanswered = toolCalls.map((call) => call.id);
-    return { role: "assistant", content: message.content, tool_calls: toolCalls };
+    unanswered = toolCalls.map((call) => call.call_id);
+    return content ? [{ role, content }, ...toolCalls] : toolCalls;
   });
 };
 
-/** Parses the arguments of each call. Unreadable ones become {}, which the tool then rejects. */
-const toOllamaToolCalls = (toolCalls: unknown): unknown[] =>
-  (Array.isArray(toolCalls) ? toolCalls : []).map((call) => {
-    const fn = (call as { function?: { name?: unknown; arguments?: unknown } } | null)?.function;
-    const args = typeof fn?.arguments === "string" ? parseJson(fn.arguments) : fn?.arguments;
-    return { function: { name: fn?.name, arguments: args ?? {} } };
-  });
+const textOf = (message: OutputItem): string =>
+  (message.content ?? []).map((part) => (part.type === "output_text" && typeof part.text === "string" ? part.text : "")).join("");
+
+/** Parses a call's arguments. Unreadable ones become {}, which the tool then rejects. */
+const toOllamaToolCall = ({ name, arguments: args }: OutputItem): object => ({
+  function: { name, arguments: (typeof args === "string" ? parseJson(args) : args) ?? {} },
+});
 
 const parseJson = (text: string): unknown => {
   try {
