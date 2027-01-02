@@ -66,7 +66,8 @@ const config = {
   // Group movie night (src/movieNight/): the same model, limits for the whole team of agents.
   // Rounds = decisions of the supervisor; 7 allow three attempts to find a movie, and the invite.
   nightMaxRounds: positiveNumber("NIGHT_MAX_ROUNDS", 7),
-  nightCandidateSteps: positiveNumber("NIGHT_CANDIDATE_STEPS", 5),
+  // Model calls of an agent that chooses its own tools: the single agent, and candidates.
+  nightAgentSteps: positiveNumber("NIGHT_AGENT_STEPS", 12),
   nightMaxTokens: positiveNumber("NIGHT_MAX_TOKENS", 100_000),
   nightTimeLimitMs: positiveNumber("NIGHT_TIME_LIMIT_MS", 300_000),
 

@@ -1183,7 +1183,7 @@ function renderNightAgents() {
             h(
               "td",
               { class: "small muted" },
-              `Limits, enforced by code: ${limits.maxRounds} supervisor rounds, ${limits.singleAgentSteps} steps for the single agent, ${limits.maxTokens} tokens, ${limits.timeLimitMs / 1000} s. Model: ${info.model}.`
+              `Limits, enforced by code: ${limits.maxRounds} supervisor rounds, ${limits.agentSteps} steps for an agent that chooses its tools, ${limits.maxTokens} tokens, ${limits.timeLimitMs / 1000} s. Model: ${info.model}.`
             ),
             info.approaches.map((a) => h("td", { class: "small num", title: a.description }, a.whoDecides))
           )

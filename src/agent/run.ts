@@ -23,6 +23,12 @@ import type { ToolName, TonightResult, TrajectoryStep } from "./types";
 type Tokens = { input: number; output: number };
 type Args = Record<string, unknown>;
 
+/** What a run may use before the code stops it. */
+interface Budget {
+  maxTokens: number;
+  timeLimitMs: number;
+}
+
 /** The answer of a chat turn: the message to add to the history, and the tools the model asked for. */
 type ChatTurn = Awaited<ReturnType<typeof chatWithTools>>;
 
@@ -65,8 +71,9 @@ export class TonightRun {
   constructor(
     request: string,
     readonly userId: string,
-    // The movie night (lecture 8) gives each of its agents other tools.
-    private readonly tools: Record<string, Tool> = TOOLS
+    // The movie night (lecture 8) gives each of its agents other tools, and another budget.
+    private readonly tools: Record<string, Tool> = TOOLS,
+    private readonly budget: Budget = { maxTokens: config.agentMaxTokens, timeLimitMs: config.agentTimeLimitMs }
   ) {
     this.tasteOnly = request === "";
     this.request = request || TASTE_ONLY_REQUEST;
@@ -180,8 +187,8 @@ export class TonightRun {
 
   /** The budget that ran out, if any. Checked by the code between steps, never by the model. */
   limitHit(): "token_limit" | "time_limit" | null {
-    if (this.inputTokens + this.outputTokens >= config.agentMaxTokens) return "token_limit";
-    if (Date.now() - this.startedAt >= config.agentTimeLimitMs) return "time_limit";
+    if (this.inputTokens + this.outputTokens >= this.budget.maxTokens) return "token_limit";
+    if (Date.now() - this.startedAt >= this.budget.timeLimitMs) return "time_limit";
     return null;
   }
 

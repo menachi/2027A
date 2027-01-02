@@ -47,7 +47,7 @@ const singleAgent = (s: NightState) => {
       system: singlePrompt(s.people, s.maxMinutes),
       user: buildSinglePrompt(s.request, s.maxMinutes),
       tools: [historySpec(s.people), ...candidateToolSpecs(await listGenres()), inviteSpec(s.people)],
-      maxSteps: config.agentMaxSteps, // 8, as in lecture 7
+      maxSteps: config.nightAgentSteps,
       isDone: () => prepared !== null,
     });
     return prepared ?? {};
@@ -109,7 +109,7 @@ const prepareInvite = async (args: Record<string, unknown>, state: TonightState,
   if (!isShortEnough(movie, s.maxMinutes)) {
     throw new ToolInputError(`${movie.title} is ${movie.runtime ?? "of unknown length,"} minutes: over the limit of ${s.maxMinutes}. Choose another.`);
   }
-  const [unseen] = await filterUnseen([movie], s.people);
+  const [unseen] = await filterUnseen([toNightMovie(movie)], s.people);
   if (!unseen) throw new ToolInputError(`Somebody in the group has seen ${movie.title}. Choose another.`);
   if (typeof args.message !== "string" || !args.message.trim()) throw new ToolInputError("message must be the text of the invite.");
 

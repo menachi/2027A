@@ -142,12 +142,29 @@ describe("the team approaches", () => {
 
   it("the chain has a fixed order", async () => {
     const { body } = await plan("sequential");
-    expect(afterTaste(body.steps)).toEqual(["candidates", "evaluator", "invite"]);
+    expect(afterTaste(body.steps)).toEqual(["candidates", "code", "evaluator", "invite"]);
   });
 
   it.each(["supervisor-code", "supervisor-llm"])("%s: every agent returns to the supervisor", async (approach) => {
     const { body } = await plan(approach);
     expect(afterTaste(body.steps)).toEqual(["supervisor", "candidates", "supervisor", "evaluator", "supervisor", "invite"]);
+  });
+
+  it.each(["supervisor-code", "supervisor-llm"])("%s: the supervisor drops the seen movies, right before the evaluator", async (approach) => {
+    const { body } = await plan(approach);
+    const names = body.steps.map((step: NightStep) => step.name);
+    const filter = body.steps[names.indexOf("filter_unseen")];
+    expect(filter.agent).toBe("supervisor");
+    expect(filter.output.picks.map((movie: { title: string }) => movie.title)).toEqual(["Titanic", "Up", "Shrek", "Paddington"]);
+    expect(body.steps[filter.index].agent).toBe("evaluator");
+  });
+
+  it.each(["supervisor-code", "supervisor-llm"])("%s: searches again when everything was seen", async (approach) => {
+    search.mockResolvedValue({ results: [{ _id: ids.Alien }] });
+    const { body } = await plan(approach);
+    expect(body).toMatchObject({ status: "no_match", stopReason: "round_limit" });
+    expect(afterTaste(body.steps)).not.toContain("evaluator");
+    expect(prompts.filter((prompt) => prompt.kind === "tools agent").at(-1)!.text).toContain("Nothing was left");
   });
 
   it("only the supervisor with a model costs model calls", async () => {
@@ -265,7 +282,7 @@ describe("one agent", () => {
     chat.mockImplementation(async () => ({ message: { role: "assistant", content: "" }, toolCalls: [call("search_movies", { query: `try ${query++}` })] }));
     const { body } = await plan("single");
     expect(body).toMatchObject({ status: "no_match", stopReason: "step_limit" });
-    expect(chat).toHaveBeenCalledTimes(config.agentMaxSteps);
+    expect(chat).toHaveBeenCalledTimes(config.nightAgentSteps);
   });
 });
 

@@ -3,6 +3,7 @@
  * agent's private memory and dies with it. Only what `work` returns goes to the shared state,
  * together with the agent's steps.
  */
+import config from "../config";
 import type { TonightRun as Run } from "../agent/run";
 import { TonightRun } from "../agent/run";
 import type { Tool } from "../agent/tools";
@@ -24,7 +25,9 @@ export const runAgent = <Update extends object>(
   work: (run: Run) => Promise<Update>
 ): Promise<Update & { steps: NightStep[] }> =>
   traced(agent, "agent", async (span) => {
-    const run = new TonightRun(request, userId, tools);
+    // The whole budget of the night, so that one agent alone may use as much as a team.
+    const budget = { maxTokens: config.nightMaxTokens, timeLimitMs: config.nightTimeLimitMs };
+    const run = new TonightRun(request, userId, tools, budget);
     const update = await work(run);
     span.update({ output: update });
     return { ...update, steps: run.steps.map((step) => publicStep(agent, step)) };

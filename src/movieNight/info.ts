@@ -20,7 +20,7 @@ export const APPROACH_INFO: Record<Approach, ApproachInfo> = {
     name: "Sequential chain",
     whoDecides: "The code, a fixed order",
     description: "Specialists one after the other. Simple, but it can't go back when the evaluator rejects the picks.",
-    flow: ["taste × people, parallel", "candidates", "evaluator", "invite", "your OK", "send"],
+    flow: ["taste × people, parallel", "candidates", "filter unseen", "evaluator", "invite", "your OK", "send"],
   },
   "supervisor-code": {
     name: "Supervisor in code (A)",
@@ -38,9 +38,10 @@ export const APPROACH_INFO: Record<Approach, ApproachInfo> = {
 
 export const AGENT_INFO = [
   { agent: "taste (one per person)", tools: ["get_watch_history"], sees: "One person's history", returns: "A short brief, never the history" },
-  { agent: "candidates", tools: ["search_movies", "filter_movies", "summarize_reviews"], sees: "The briefs, the request and the evaluator's feedback", returns: "Movies; the code then drops what anybody has seen" },
+  { agent: "candidates", tools: ["search_movies", "filter_movies", "summarize_reviews"], sees: "The briefs, the request and the evaluator's feedback", returns: "Movies that fit the request" },
+  { agent: "code", tools: ["filter_unseen"], sees: "The picks and every history. Plain code, only in the sequential chain", returns: "The picks nobody has seen" },
   { agent: "evaluator", tools: [], sees: "The picks, the briefs and the rules", returns: "Pass or fail, a reason per person, feedback" },
-  { agent: "supervisor", tools: [], sees: "The briefs, the picks' titles, the verdict", returns: "Who works next" },
+  { agent: "supervisor", tools: ["filter_unseen"], sees: "The briefs, how many picks there are, the verdict", returns: "Who works next. Its code drops what anybody has seen, before the evaluator" },
   { agent: "invite", tools: ["send_invite"], sees: "The final pick and the names", returns: "The invite, sent only after your OK" },
   { agent: "single agent", tools: ["get_watch_history", "search_movies", "filter_movies", "summarize_reviews", "send_invite"], sees: "Everything, everybody's history included", returns: "The movie, the reasons and the invite" },
 ];

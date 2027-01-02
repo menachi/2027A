@@ -119,7 +119,7 @@ New resources (such as reviews) should follow the same route → controller → 
 - Summaries: `SUMMARY_MAX_REVIEWS` (default `50`), `SUMMARY_MAX_PROMPT_CHARS` (default `24000`), `SUMMARY_REFRESH_COOLDOWN_MS` (default `300000`).
 - Search: `OLLAMA_EMBED_MODEL` (default `nomic-embed-text`; it must be pulled), `EMBED_DIMENSIONS` (default `768`; it must match the model and the index, so drop the index after changing it), `SEARCH_DEFAULT_LIMIT` (`5`), `SEARCH_MAX_LIMIT` (`20`), `SEARCH_MIN_SCORE` (`0.76`, tuned for nomic on the seed movies: correct top hits ≈ 0.83+, off-topic queries ≤ 0.76; `vectorSearchScore` for cosine is `(1 + cos) / 2`).
 - Recommender: `AGENT_MODEL` (default `qwen2.5`; it must be pulled and support tool calling), `AGENT_MAX_STEPS` (`8`), `AGENT_MAX_TOKENS` (`60000`), `AGENT_TIME_LIMIT_MS` (`180000`).
-- Movie night: `NIGHT_MAX_ROUNDS` (`7`), `NIGHT_CANDIDATE_STEPS` (`5`), `NIGHT_MAX_TOKENS` (`100000`), `NIGHT_TIME_LIMIT_MS` (`300000`); the model is `AGENT_MODEL`.
+- Movie night: `NIGHT_MAX_ROUNDS` (`7`), `NIGHT_AGENT_STEPS` (`12`, for the single agent and for candidates), `NIGHT_MAX_TOKENS` (`100000`), `NIGHT_TIME_LIMIT_MS` (`300000`); the model is `AGENT_MODEL`.
 - Numeric env vars must be positive numbers; otherwise `config.ts` throws at startup.
 
 ## Commands

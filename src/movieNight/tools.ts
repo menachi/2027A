@@ -34,10 +34,10 @@ const withMaxMinutes = (spec: ToolSpec): ToolSpec => {
 // ---------- code, not an agent ----------
 
 /** Drops every movie that somebody in the group has seen. */
-export const filterUnseen = async <Movie extends { _id: unknown }>(movies: Movie[], people: Person[]): Promise<Movie[]> => {
+export const filterUnseen = async (movies: NightMovie[], people: Person[]): Promise<NightMovie[]> => {
   const histories = await Promise.all(people.map((person) => getWatchHistory(person.id)));
   const seen = new Set(histories.flat().map((item) => item.movie._id));
-  return movies.filter((movie) => !seen.has(String(movie._id)));
+  return movies.filter((movie) => !seen.has(movie.id));
 };
 
 /** A movie of unknown length doesn't pass a limit. */

@@ -31,7 +31,7 @@ The tools are lecture 7's. `filter_movies` also accepts `max_minutes` here, and 
 - **Seen movies:** dropped right after the candidates agent (`filterUnseen`). **The length limit:** checked first by the evaluator (`isShortEnough`), whose feedback sends the search back. In `single` both are checked inside `send_invite`, and the model reads the error.
 - **The choice:** the evaluator scores each movie 1-5 per person; the code picks the movie whose least happy person is happiest (`bestForEveryone`). Under 3 for anybody is a fail.
 - **The moves:** the model supervisor chooses only among `allowedMoves`. New picks reset the verdict, so an unjudged movie can't reach the invite.
-- **Limits** (`limits.ts`, `NIGHT_*` in `config.ts`): 7 supervisor rounds, 5 steps for candidates, 100,000 tokens, 5 minutes.
+- **Limits** (`limits.ts`, `NIGHT_*` in `config.ts`): 7 supervisor rounds, 12 steps for an agent that chooses its tools (`single`, candidates), 100,000 tokens, 5 minutes.
 - **The write:** `send_invite` runs only after `interrupt()` returned the user's yes. One invite per run (a unique index), so a repeated resume can't send twice.
 
 ## Pausing for the user's OK

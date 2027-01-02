@@ -22,8 +22,7 @@ export const describeMovieNight = (_req: Request, res: Response) => {
     limits: {
       maxPeople: MAX_PEOPLE,
       maxRounds: config.nightMaxRounds,
-      singleAgentSteps: config.agentMaxSteps,
-      candidateSteps: config.nightCandidateSteps,
+      agentSteps: config.nightAgentSteps,
       maxTokens: config.nightMaxTokens,
       timeLimitMs: config.nightTimeLimitMs,
     },

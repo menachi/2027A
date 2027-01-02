@@ -23,7 +23,7 @@ export const Night = new StateSchema({
 
   // 1. One brief per person. The taste agents write it in parallel.
   briefs: listOf<TasteBrief>(),
-  // 2-3. Movies that nobody in the group has seen.
+  // 2. What candidates found. 3. filter_unseen then leaves only what nobody has seen.
   picks: z.array(z.custom<NightMovie>()).default(() => []),
   // 4. The evaluator's judgement of the picks.
   verdict: z.enum(["none", "pass", "fail"]).default("none"),

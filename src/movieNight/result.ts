@@ -46,11 +46,14 @@ const messageFor = (status: NightStatus, approach: Approach, s: NightState): str
   return "I found no movie that suits everybody.";
 };
 
+const AGENT_LIMITS = ["step_limit", "token_limit", "time_limit"] as const;
+
 /** A limit that ended the run, if one did. The agents' own limits are in their steps. */
 const stopReasonOf = (s: NightState): NightStopReason => {
   if (s.draft) return "completed";
   const lastStep = s.steps.at(-1);
-  if (lastStep?.agent === "single agent" && lastStep.name === "step_limit") return "step_limit";
+  const singleAgentLimit = lastStep?.agent === "single agent" && AGENT_LIMITS.find((limit) => limit === lastStep.name);
+  if (singleAgentLimit) return singleAgentLimit;
   return limitHit(s) ?? "completed";
 };
 
